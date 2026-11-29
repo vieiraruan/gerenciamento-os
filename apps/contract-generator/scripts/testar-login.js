@@ -15,6 +15,9 @@ const B64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64').replace(/=+
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'lotus-login-'));
 const dados = path.join(tmp, 'dados'); fs.mkdirSync(dados, { recursive: true });
 fs.writeFileSync(path.join(dados, 'ana-e-bia.txt'), 'evento_nomes: Ana e Bia\nevento_data: 10/10/2027\nnumero_os: AS-0999\nvalor_total: 5000\n');
+fs.writeFileSync(path.join(dados, 'gui-e-leo.txt'), 'evento_nomes: Gui e Leo\nevento_data: 11/11/2027\nnumero_os: AS-0997\nvalor_total: 5000\ncliente: gui.txt\n');
+fs.mkdirSync(path.join(dados, 'clientes'), { recursive: true });
+fs.writeFileSync(path.join(dados, 'clientes', 'gui.txt'), 'nome: Gui\nemail: gui.casal@gmail.com\ncpf_cnpj: 123.456.789-09\n');
 const PORTA = 3399; const PORTA_G = 3398;
 
 // ---- Google falso: devolve um id_token para o "code" recebido ----
@@ -100,6 +103,19 @@ async function entrar(email, opcoes = {}) {
       assert.strictEqual((await pedir('GET', '/gestao', { cookie: admin })).status, 200);
       const lista = JSON.parse((await pedir('GET', '/api/contratos', { cookie: admin })).corpo);
       assert.strictEqual(lista[0].valor_total, '5000');
+    });
+    await t('casal entra pelo Google com o e-mail do contrato (1º acesso sem CPF); bloqueado não entra', async () => {
+      const r = await entrar('Gui.Casal@gmail.com');
+      assert.strictEqual(r.headers.location, '/meu-evento', decodeURIComponent(r.headers.location));
+      const eu = JSON.parse((await pedir('GET', '/api/eu', { cookie: cookiesDe(r) })).corpo);
+      assert.strictEqual(eu.papel, 'casal'); assert.strictEqual(eu.casal, 'gui-e-leo.txt');
+      assert.strictEqual((await pedir('GET', '/api/contratos', { cookie: cookiesDe(r) })).status, 403, 'casal continua só com a área do casal');
+      assert.match(decodeURIComponent((await entrar('gui.casal@gmail.com', { verificado: false })).headers.location), /não verificado/);
+      assert.strictEqual((await pedir('POST', '/api/usuarios', { cookie: admin, corpo: { email: 'gui.casal@gmail.com', papel: 'casal', casal: 'gui-e-leo.txt', bloqueado: true, motivo: 'teste de bloqueio' } })).status, 200);
+      assert.match(decodeURIComponent((await entrar('gui.casal@gmail.com')).headers.location), /não tem acesso/, 'bloqueado não volta pelo Google');
+      assert.strictEqual((await pedir('GET', '/api/eu', { cookie: cookiesDe(r) })).status, 401, 'sessão do bloqueado cai');
+      const pag = (await pedir('GET', '/entrar')).corpo;
+      assert.match(pag, /mesmo e-mail do contrato/); assert.ok(!/equipe da Tayná<\/span>/.test(pag), 'o Google não aparece só como "equipe da Tayná"');
     });
     await t('rotas do computador (abrir pasta, encerrar) bloqueadas online', async () => {
       assert.strictEqual((await pedir('POST', '/api/encerrar', { cookie: admin, corpo: {} })).status, 403);

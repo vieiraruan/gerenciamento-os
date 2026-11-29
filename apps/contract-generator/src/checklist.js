@@ -207,6 +207,15 @@ function montarChecklist(contrato, vertente = 'destination', hoje = hojeSemHora(
     sit[k] = usarApp ? { ...a, origem: 'app' } : { status: normalizarStatus(p.status), obs: p.obs || '', fornecedor: p.fornecedor || '', origem: 'planilha' };
     itens.push({ ordem: ++ordem, texto: String(p.item).replace(/\s+/g, ' ').trim(), sugerido: false, chave: k, meses_modelo: Math.max(1, Math.min(12, Number(p.meses) || 1)), da_planilha: true });
   }
+  // tarefas criadas no Lotus (pelo casal na área do casal, ou pela equipe): ficam na etapa escolhida
+  for (const x of (evento && evento.tarefas_extras) || []) {
+    const texto = String((x && x.texto) || '').replace(/\s+/g, ' ').trim();
+    if (!x || !x.id || !texto) continue;
+    const k = `ex ${x.id}`;
+    sit[k] = { ...(((evento && evento.tarefas) || {})[k] || {}), origem: 'app' };
+    const m = Math.max(1, Math.min(12, Number(x.meses) || 1));
+    itens.push({ ordem: ++ordem, texto, sugerido: false, chave: k, meses_modelo: m, meses_fixo: m, propria: true, id: x.id, criada_por: x.criada_por || 'equipe' });
+  }
   for (const it of itens) {
     const st = sit[it.chave] || {};
     Object.assign(it, {
@@ -223,7 +232,7 @@ function montarChecklist(contrato, vertente = 'destination', hoje = hojeSemHora(
   const daPlanilha = Math.max(0, ...((evento && evento.tarefas_planilha) || []).map((t) => Number(t.meses) || 0));
   const total = data && inicio && inicio < data ? Math.max(1, Math.min(12, mesesEntre(inicio, data) + 1))
     : daPlanilha ? Math.min(12, daPlanilha) : 12;
-  for (const it of itens) it.mes_base = Math.max(1, Math.ceil((it.meses_modelo * total) / 12));
+  for (const it of itens) it.mes_base = it.meses_fixo || Math.max(1, Math.ceil((it.meses_modelo * total) / 12));
 
   const pendentes = itens.filter((i) => !i.concluida);
   const concluidas = itens.filter((i) => i.concluida);
@@ -237,8 +246,12 @@ function montarChecklist(contrato, vertente = 'destination', hoje = hojeSemHora(
       const doMes = pendentes.filter((i) => Math.min(i.mes_base, meses) === m);
       const lista = [...excesso, ...doMes].sort((a, b) => b.mes_base - a.mes_base || a.ordem - b.ordem);
       const naturais = doMes.filter((i) => i.mes_base === m).length;
-      const fica = m === 1 ? lista : lista.slice(0, Math.max(porMes, naturais));
-      excesso = m === 1 ? [] : lista.slice(fica.length);
+      // tarefa criada no Lotus fica na etapa que a pessoa escolheu (não é empurrada)
+      const fixas = lista.filter((i) => i.meses_fixo && Math.min(i.mes_base, meses) === m);
+      const resto = lista.filter((i) => !fixas.includes(i));
+      const cabe = Math.max(0, Math.max(porMes, naturais) - fixas.length);
+      const fica = m === 1 ? lista : [...fixas, ...resto.slice(0, cabe)];
+      excesso = m === 1 ? [] : resto.slice(cabe);
       for (const it of fica) it.adiada = Math.min(it.mes_base, meses) !== m;
       if (fica.length) grupos.set(m, fica);
     }

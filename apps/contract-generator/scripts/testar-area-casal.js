@@ -83,6 +83,42 @@ async function principal() {
   assert.ok(daTayna.concluidas.some((i) => i.chave === tarefa.chave && i.editado_por === 'casal'), 'Tayná vê que foi o casal');
   ok('casal atualiza a situação e a observação das atividades (só do próprio casamento; Tayná vê "casal")');
 
+  // tarefas próprias do casal
+  const todas = (c) => [...c.secoes.flatMap((x) => x.itens), ...c.concluidas];
+  r = await pedir('POST', '/api/meu-evento/tarefa-propria', { cookie: CASAL, corpo: { op: 'criar', texto: '  Escolher   as lembrancinhas ', meses: 3, arquivo: 'caio-e-davi.txt' } });
+  assert.strictEqual(r.status, 200, JSON.stringify(r.j));
+  let minha = todas(r.j.cronograma).find((i) => i.propria);
+  assert.ok(minha && minha.texto === 'Escolher as lembrancinhas' && minha.criada_por === 'casal' && minha.etapa_meses === 3 && minha.id, JSON.stringify(minha));
+  assert.ok(!todas((await pedir('GET', '/api/cronograma/casal?arquivo=caio-e-davi.txt', { cookie: ADMIN })).j).some((i) => i.propria), 'só no próprio casamento');
+  assert.strictEqual((await pedir('POST', '/api/meu-evento/tarefa-propria', { cookie: CASAL, corpo: { op: 'criar', texto: '   ', meses: 2 } })).status, 400, 'sem texto');
+  r = await pedir('POST', '/api/meu-evento/tarefa-propria', { cookie: CASAL, corpo: { op: 'criar', texto: 'Provar o vestido', meses: 2, status: 'EM ANDAMENTO', obs: 'loja X', idioma: 'de' } });
+  const prova = todas(r.j.cronograma).find((i) => i.texto === 'Provar o vestido');
+  assert.ok(prova.status === 'EM ANDAMENTO' && prova.obs === 'loja X', 'nasce com situação e observação');
+  // marca a tarefa própria como as outras (quadro/lista)
+  r = await pedir('POST', '/api/meu-evento/tarefa', { cookie: CASAL, corpo: { chave: minha.chave, status: 'FINALIZADO' } });
+  assert.ok(r.j.cronograma.concluidas.some((i) => i.chave === minha.chave), 'tarefa própria concluída');
+  r = await pedir('POST', '/api/meu-evento/tarefa-propria', { cookie: CASAL, corpo: { op: 'editar', id: minha.id, texto: 'Escolher e encomendar as lembrancinhas', meses: 4 } });
+  minha = todas(r.j.cronograma).find((i) => i.id === minha.id);
+  assert.ok(minha.texto === 'Escolher e encomendar as lembrancinhas' && minha.concluida, 'editar mantém a situação');
+  // a equipe cria uma tarefa: o casal vê, mas não altera nem apaga
+  r = await pedir('POST', '/api/meu-evento/tarefa-propria', { cookie: ADMIN, corpo: { op: 'criar', arquivo: 'ana-e-bia.txt', texto: 'Enviar lista de convidados', meses: 2 } });
+  const daEquipe = todas(r.j.cronograma).find((i) => i.texto === 'Enviar lista de convidados');
+  assert.strictEqual(daEquipe.criada_por, 'equipe');
+  r = await pedir('POST', '/api/meu-evento/tarefa-propria', { cookie: CASAL, corpo: { op: 'editar', id: daEquipe.id, texto: 'x', meses: 1, idioma: 'en' } });
+  assert.ok(r.status === 400 && /only change the tasks you created/.test(r.j.erro), JSON.stringify(r.j));
+  assert.strictEqual((await pedir('POST', '/api/meu-evento/tarefa-propria', { cookie: CASAL, corpo: { op: 'apagar', id: daEquipe.id, motivo: 'não precisa mais' } })).status, 400);
+  // apagar pede motivo e vai para o registro
+  assert.strictEqual((await pedir('POST', '/api/meu-evento/tarefa-propria', { cookie: CASAL, corpo: { op: 'apagar', id: prova.id } })).status, 400, 'sem motivo não apaga');
+  r = await pedir('POST', '/api/meu-evento/tarefa-propria', { cookie: CASAL, corpo: { op: 'apagar', id: prova.id, motivo: 'Já provamos semana passada' } });
+  assert.strictEqual(r.status, 200); assert.ok(!todas(r.j.cronograma).some((i) => i.id === prova.id), 'apagada');
+  await new Promise((res) => setTimeout(res, 200));
+  const reg = (await pedir('GET', '/api/registro', { cookie: ADMIN })).j;
+  const linhas = JSON.stringify(reg);
+  assert.ok(/Nova tarefa do casal: Escolher as lembrancinhas/.test(linhas) && /Tarefa apagada: Provar o vestido\. Motivo: Já provamos semana passada/.test(linhas), linhas.slice(0, 600));
+  const painel = (await pedir('GET', '/api/casais/painel?arquivo=ana-e-bia.txt', { cookie: ADMIN })).j;
+  assert.ok(todas(painel.cronograma).some((i) => i.propria && i.criada_por === 'casal'), 'Tayná vê no painel do casal as tarefas criadas pelo casal');
+  ok('casal cria tarefas próprias (etapa, situação, observação), marca, edita e apaga com motivo; não mexe nas da equipe; tudo no registro');
+
   // pagamentos
   assert.strictEqual((await pagamento(CASAL, { id: idItem, tipo: 'entrada', valor: '3000', data: '2026-11-20' }, false)).status, 400, 'sem comprovante');
   r = await pagamento(CASAL, { id: idItem, tipo: 'entrada', valor: '3.000,00', data: '2026-11-20', forma: 'PIX', sem_comprovante: true });

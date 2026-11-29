@@ -6,6 +6,7 @@
     '.ac-barra{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:0 0 10px}',
     '.ac-barra .ac-chip{border:1px solid #eadcd4;background:#fff;border-radius:99px;padding:6px 12px;font:inherit;font-size:13px;cursor:pointer;min-height:34px;color:#2b2220}',
     '.ac-barra .ac-chip[aria-pressed="true"]{background:#f3e6df;border-color:#a8705c;color:#824634;font-weight:600}',
+    '.ac-barra .ac-nova{background:#97492d;border-color:#97492d;color:#fff;font-weight:600;margin-left:auto}',
     '.ac-barra input{flex:1;min-width:160px;max-width:280px;font:inherit;font-size:14px;border:1px solid #eadcd4;border-radius:9px;padding:6px 10px;min-height:34px}',
     '.ac-kb{display:grid;grid-template-columns:repeat(6,minmax(190px,1fr));gap:10px;overflow-x:auto;padding-bottom:6px;scroll-snap-type:x mandatory}',
     '.ac-col{background:#f4ede8;border-radius:12px;display:flex;flex-direction:column;min-height:120px;scroll-snap-align:start;border:2px solid transparent;transition:border-color .12s,background .12s}',
@@ -77,7 +78,8 @@
   /**
    * Quadro das atividades.
    * opts: { itens: [{chave,texto,status,obs,atrasada,pelo_casal,etapa,prazo,concluida_em}], onMudar(chave, {status?, obs?}) → Promise,
-   *         tagCasal: 'casal' | 'por vocês', editavel: true }
+   *         tagCasal: 'casal' | 'por vocês', editavel: true,
+ *         onNova(status) (botão "+ Nova tarefa"), onEditar(it) + podeEditar(it) (tarefas criadas no Lotus), tagCriada }
    */
   function quadro(el, opts) {
     estilos();
@@ -96,7 +98,8 @@
       '<button class="ac-chip" data-acf="todas" aria-pressed="' + (estado.filtro === 'todas') + '">' + T('todas', 'Todas') + '</button>' +
       (etapaAtual ? '<button class="ac-chip" data-acf="etapa" aria-pressed="' + (estado.filtro === 'etapa') + '">' + T('etapa_atual', 'Etapa atual') + '</button>' : '') +
       '<button class="ac-chip" data-acf="atrasadas" aria-pressed="' + (estado.filtro === 'atrasadas') + '">' + T('atrasadas', 'Atrasadas ({n})', { n: nAtr }) + '</button>' +
-      '<input type="search" data-acb placeholder="' + T('buscar', 'Buscar atividade') + '" aria-label="' + T('buscar', 'Buscar atividade') + '" value="' + esc(estado.busca) + '"></div>';
+      '<input type="search" data-acb placeholder="' + T('buscar', 'Buscar atividade') + '" aria-label="' + T('buscar', 'Buscar atividade') + '" value="' + esc(estado.busca) + '">' +
+      (opts.onNova ? '<button class="ac-chip ac-nova" data-acnova>' + T('nova', '+ Nova tarefa') + '</button>' : '') + '</div>';
     html += '<div class="ac-kb">' + COLUNAS.map(function (c) {
       var daCol = visiveis.filter(function (i) { return (i.status || '') === c.st; });
       if (c.st === 'FINALIZADO') daCol.sort(function (a, b) { return String(b.concluida_em || '').localeCompare(String(a.concluida_em || '')); });
@@ -109,7 +112,8 @@
         return '<div class="ac-card" role="button" tabindex="0" draggable="' + (opts.editavel !== false) + '" data-acc="' + esc(i.chave) + '" style="--ac-cor:' + c.cor + '">' +
           '<div>' + esc(i.texto) + '</div>' +
           '<div class="ac-meta">' + (i.atrasada && !i.concluida ? '<span class="ac-tag atr">' + (window.I18N ? window.I18N.t('tag_atrasada') : 'atrasada') + '</span>' : '') +
-          (i.pelo_casal ? '<span class="ac-tag cas">' + esc(opts.tagCasal || 'casal') + '</span>' : '') + meta.map(function (m) { return '<span>' + m + '</span>'; }).join('') + '</div>' +
+          (i.propria && i.criada_por === 'casal' && opts.tagCriada ? '<span class="ac-tag cas">' + esc(opts.tagCriada) + '</span>'
+            : i.pelo_casal ? '<span class="ac-tag cas">' + esc(opts.tagCasal || 'casal') + '</span>' : '') + meta.map(function (m) { return '<span>' + m + '</span>'; }).join('') + '</div>' +
           (i.obs ? '<div class="ac-obs">' + esc(i.obs.length > 120 ? i.obs.slice(0, 120) + '…' : i.obs) + '</div>' : '') + '</div>';
       }).join('');
       if (daCol.length > limite) cards += '<button class="ac-mais" data-acmais>' + T('mostrar_todas', 'Mostrar todas ({n})', { n: daCol.length }) + '</button>';
@@ -124,6 +128,7 @@
     el.onclick = function (e) {
       var f = e.target.closest('[data-acf]'); if (f) { estado.filtro = f.getAttribute('data-acf'); quadro(el, opts); return; }
       if (e.target.closest('[data-acmais]')) { estado.maisFeitas = true; quadro(el, opts); return; }
+      if (e.target.closest('[data-acnova]')) { opts.onNova(''); return; }
       var c = e.target.closest('[data-acc]'); if (c && !estado.arrastou) abrir(porChave[c.getAttribute('data-acc')]);
     };
     el.onkeydown = function (e) { var c = e.target.closest && e.target.closest('[data-acc]'); if (c && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); abrir(porChave[c.getAttribute('data-acc')]); } };
@@ -156,9 +161,10 @@
         '<div class="ac-meta" style="font-size:12.5px;color:#6f625d;margin-top:-6px">' + [it.etapa ? esc(etapaTxt(it)) : '', it.prazo && !it.concluida ? esc(T('ate', 'até {d}', { d: dTxt(it.prazo) })) : '', it.atrasada && !it.concluida ? '<b style="color:#b3261e">' + (window.I18N ? window.I18N.t('tag_atrasada') : 'atrasada') + '</b>' : ''].filter(Boolean).join(' · ') + '</div>' +
         '<div class="ac-sts" role="group" aria-label="' + (window.I18N ? window.I18N.t('situacao') : 'Situação') + '">' + COLUNAS.map(function (c) { return '<button type="button" data-st="' + esc(c.st) + '" style="--ac-cor:' + c.cor + '" aria-pressed="' + (c.st === escolhido) + '">' + esc(rotuloSt(c.st)) + '</button>'; }).join('') + '</div>' +
         '<label style="font-size:13px;font-weight:600;display:flex;flex-direction:column;gap:4px">' + (window.I18N ? window.I18N.t('obs') : 'Observação') + '<textarea maxlength="500" placeholder="' + T('obs_ph', 'Algo que a equipe precise saber') + '">' + esc(it.obs || '') + '</textarea></label>' +
-        '<p class="ac-erro" hidden></p><div class="ac-bt"><button type="button" data-fechar>' + (window.I18N ? window.I18N.t('cancelar') : 'Cancelar') + '</button><button type="submit" class="ac-pri">' + T('salvar', 'Salvar') + '</button></div></form>';
+        '<p class="ac-erro" hidden></p><div class="ac-bt">' + (opts.onEditar && opts.podeEditar && opts.podeEditar(it) ? '<button type="button" data-editar style="margin-right:auto">✎ ' + (window.I18N ? window.I18N.t('editar') : 'Editar') + '</button>' : '') + '<button type="button" data-fechar>' + (window.I18N ? window.I18N.t('cancelar') : 'Cancelar') + '</button><button type="submit" class="ac-pri">' + T('salvar', 'Salvar') + '</button></div></form>';
       dlg.querySelectorAll('[data-st]').forEach(function (b) { b.onclick = function () { escolhido = b.getAttribute('data-st'); dlg.querySelectorAll('[data-st]').forEach(function (x) { x.setAttribute('aria-pressed', x === b); }); }; });
       dlg.querySelector('[data-fechar]').onclick = function () { dlg.close(); };
+      var ed = dlg.querySelector('[data-editar]'); if (ed) ed.onclick = function () { dlg.close(); opts.onEditar(it); };
       dlg.querySelector('form').onsubmit = function (e) {
         e.preventDefault();
         var obs = dlg.querySelector('textarea').value; var mud = {};

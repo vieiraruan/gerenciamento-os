@@ -78,6 +78,13 @@
   .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; border: 1px solid var(--borda); background: #fff; color: var(--marca); border-radius: 10px; padding: 8px 14px; font: inherit; font-weight: 600; cursor: pointer; min-height: 42px; }
   .btn.primario { background: var(--marca); border-color: var(--marca); color: #fff; }
   .btn:disabled { opacity: .6; cursor: wait; }
+  .ed { border: 0; background: none; color: var(--marca); font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; padding: 2px 4px; margin-left: 4px; text-decoration: underline; }
+  .barra-nova { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
+  .barra-nova .s { margin: 0; flex: 1 1 240px; }
+  .apagar-zona { grid-column: 1 / -1; border-top: 1px solid var(--borda); padding-top: 10px; display: grid; gap: 8px; }
+  .btn.perigo { color: var(--erro); border-color: #f0c4bf; }
+  #zonaMotivo { display: grid; gap: 8px; }
+  dialog [hidden] { display: none !important; }
   .acoes { grid-column: 1 / -1; display: flex; gap: 8px; flex-wrap: wrap; }
 
   /* janela de pagamento */
@@ -112,6 +119,25 @@
 <main id="conteudo"><div class="s" style="text-align:center;padding:40px" data-i18n="carregando">Carregando…</div></main>
 <footer>Lotus · Tayná Alves Assessoria e Produção</footer>
 
+<dialog id="dlgTarefa" aria-labelledby="dlgTarefaTit">
+  <form method="dialog" id="formTarefa">
+    <h3 id="dlgTarefaTit"></h3>
+    <label class="largo"><span data-i18n="l_tarefa">Tarefa</span><input name="texto" maxlength="200" required autocomplete="off" data-i18n-ph="ph_tarefa" placeholder="Ex.: Escolher as lembrancinhas"></label>
+    <label><span data-i18n="l_quando">Quando fazer</span><select name="meses"></select></label>
+    <label data-so-nova><span data-i18n="situacao">Situação</span><select name="status"></select></label>
+    <label class="largo" data-so-nova><span data-i18n="obs">Observação</span><textarea name="obs" maxlength="500" rows="2"></textarea></label>
+    <div class="apagar-zona" data-so-editar>
+      <button type="button" class="btn perigo" id="btnApagarTarefa" style="justify-self:start" data-i18n="apagar_tarefa">Apagar tarefa</button>
+      <div id="zonaMotivo" hidden>
+        <label><span data-i18n="l_motivo_apagar">Por que apagar? (fica no histórico)</span><input name="motivo" maxlength="300" data-i18n-ph="ph_motivo" placeholder="Ex.: já resolvemos de outro jeito"></label>
+        <button type="button" class="btn perigo" id="btnConfirmarApagar" style="justify-self:start" data-i18n="confirmar_apagar">Apagar</button>
+      </div>
+    </div>
+    <p class="erro" id="erroTarefa" role="alert" hidden></p>
+    <div class="botoes"><button type="button" class="btn" id="btnCancelarTarefa" data-i18n="cancelar">Cancelar</button><button type="submit" class="btn primario" id="btnSalvarTarefa" data-i18n="ac.salvar">Salvar</button></div>
+  </form>
+</dialog>
+
 <dialog id="dlgPag" aria-labelledby="dlgTit">
   <form method="dialog" id="formPag">
     <h3 id="dlgTit" data-i18n="enviar_pag">Enviar pagamento</h3>
@@ -139,7 +165,7 @@ const hojeIso = () => { const d = new Date(); return `${d.getFullYear()}-${Strin
 const classeSt = (st) => st === 'FINALIZADO' ? 'st-FINALIZADO' : st === 'EM ANDAMENTO' ? 'st-EM-ANDAMENTO' : st === 'EM COTAÇÃO' ? 'st-EM-COTACAO' : /^NÃO/.test(st) ? 'st-NAO' : '';
 const ARQ = new URLSearchParams(location.search).get('arquivo') || '';
 const comArq = (url) => `${url}${url.includes('?') ? '&' : '?'}idioma=${I18N.idioma}${ARQ ? `&arquivo=${encodeURIComponent(ARQ)}` : ''}`;
-let D = null; let aba = 'prep'; let filtro = 'afazer'; let visao = (() => { try { return localStorage.getItem('lotus-visao') || 'lista'; } catch { return 'lista'; } })(); const abertos = new Set();
+let D = null; let EU = { papel: 'admin' }; let aba = 'prep'; let filtro = 'afazer'; let visao = (() => { try { return localStorage.getItem('lotus-visao') || 'lista'; } catch { return 'lista'; } })(); const abertos = new Set();
 
 function toast(msg) { const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg; document.body.appendChild(t); setTimeout(() => t.remove(), 3200); }
 
@@ -173,7 +199,8 @@ function desenhar() {
   const al = document.getElementById('alertas'); if (al) Acomp.alertas(al, D.alertas, { semInfo: true });
   const bd = document.getElementById('bd'); if (bd) Acomp.burndown(bd, D.burndown);
   const kb = document.getElementById('kb');
-  if (kb) Acomp.quadro(kb, { itens: Acomp.itensDoCronograma(c), etapaAtual: Acomp.etapaAtual(c), tagCasal: t('tag_voces'),
+  if (kb) Acomp.quadro(kb, { itens: Acomp.itensDoCronograma(c), etapaAtual: Acomp.etapaAtual(c), tagCasal: t('tag_voces'), tagCriada: t('tag_criada'),
+    onNova: (st) => abrirTarefa(null, st), onEditar: (it) => abrirTarefa(it), podeEditar,
     onMudar: async (chave, mud) => {
       const it = Acomp.itensDoCronograma(D.cronograma).find((x) => x.chave === chave) || {};
       const r = await fetch(comArq('/api/meu-evento/tarefa'), { method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -186,7 +213,7 @@ function desenhar() {
 // ---------------- Preparativos ----------------
 function linhaTarefa(i) {
   return `<li class="tarefa ${i.concluida ? 'feita' : ''}" data-chave="${esc(i.chave)}">
-    <div><span class="t">${esc(i.texto)}</span>${i.atrasada && !i.concluida ? `<span class="tag atr">${t('tag_atrasada')}</span>` : ''}${i.pelo_casal ? `<span class="tag voce" title="${t('tag_voces_tit')}">${t('tag_voces')}</span>` : ''}
+    <div><span class="t">${esc(i.texto)}</span>${i.atrasada && !i.concluida ? `<span class="tag atr">${t('tag_atrasada')}</span>` : ''}${i.propria && i.criada_por === 'casal' ? `<span class="tag voce">${t('tag_criada')}</span>` : i.pelo_casal ? `<span class="tag voce" title="${t('tag_voces_tit')}">${t('tag_voces')}</span>` : ''}${podeEditar(i) ? `<button type="button" class="ed" data-editar-tarefa="${esc(i.chave)}" aria-label="${t('tit_editar')}: ${esc(i.texto)}">✎ ${t('editar')}</button>` : ''}
       ${i.fornecedor ? `<div class="det">${esc(i.fornecedor)}</div>` : ''}<div class="salvando" aria-live="polite"></div></div>
     <select class="${classeSt(i.status)}" data-st aria-label="${t('situacao')}: ${esc(i.texto)}">${D.status_tarefa.map((st) => `<option value="${esc(st)}" ${st === i.status ? 'selected' : ''}>${esc(I18N.status(st))}</option>`).join('')}</select>
     <input data-obs value="${esc(i.obs)}" maxlength="500" placeholder="${t('obs')}" aria-label="${t('obs')}: ${esc(i.texto)}">
@@ -212,6 +239,7 @@ function painelPrep(c) {
       <div class="kpi"><div class="r">${t('kpi_ritmo')}</div><div class="v" style="font-size:16px">${r.situacao === 'atrasado' ? t('ritmo_atrasado') : r.situacao === 'adiantado' ? t('ritmo_adiantado') : t('ritmo_em_dia')}</div></div>
     </div>
     <p class="s" style="margin:12px 0 0">${t('ajuda_prep')}</p>
+    <div class="barra-nova"><p class="s">${t('ajuda_nova')}</p><button type="button" class="btn primario" data-nova-tarefa>+ ${t('nova_tarefa')}</button></div>
     <div class="filtros" role="group" aria-label="${t('ver_como')}">
       <button data-visao="lista" aria-pressed="${visao === 'lista'}">☰ ${t('v_lista')}</button>
       <button data-visao="quadro" aria-pressed="${visao === 'quadro'}">▦ ${t('v_quadro')}</button>
@@ -240,6 +268,63 @@ async function salvarTarefa(li, mudanca) {
     else aviso.textContent = t('salvo');
   } catch (e) { aviso.textContent = ''; toast(e.message); }
 }
+
+// ---------------- Tarefas próprias (criar, editar, apagar) ----------------
+const podeEditar = (i) => Boolean(i && i.propria && (EU.papel !== 'casal' || i.criada_por === 'casal'));
+const dlgT = document.getElementById('dlgTarefa'); const formT = document.getElementById('formTarefa'); const erroT = document.getElementById('erroTarefa');
+let tarefaEd = null;
+function abrirTarefa(it, status = '') {
+  tarefaEd = it; formT.reset(); erroT.hidden = true; document.getElementById('zonaMotivo').hidden = true;
+  document.getElementById('dlgTarefaTit').textContent = it ? t('tit_editar') : t('tit_nova');
+  dlgT.querySelectorAll('[data-so-nova]').forEach((x) => { x.hidden = Boolean(it); });
+  dlgT.querySelectorAll('[data-so-editar]').forEach((x) => { x.hidden = !it; });
+  const c = D.cronograma || { secoes: [] };
+  const atual = (c.secoes.find((s) => s.situacao === 'atual') || c.secoes.find((s) => s.situacao === 'vencida') || {}).meses;
+  const maximo = Math.max(1, ...c.secoes.map((s) => s.meses || 0), it ? it.etapa_meses || 1 : 1);
+  const meses = []; for (let m = Math.min(12, maximo); m >= 1; m--) meses.push(m);
+  formT.meses.innerHTML = meses.map((m) => `<option value="${m}">${esc(I18N.etapa(m))}${m === atual ? ` ${t('etapa_agora')}` : ''}</option>`).join('');
+  formT.meses.value = String(it ? it.etapa_meses : atual || maximo);
+  formT.status.innerHTML = D.status_tarefa.map((st) => `<option value="${esc(st)}">${esc(I18N.status(st))}</option>`).join('');
+  formT.status.value = status || '';
+  if (it) formT.texto.value = it.texto;
+  dlgT.showModal(); formT.texto.focus();
+}
+async function enviarTarefa(corpo, botao) {
+  erroT.hidden = true; const txt = botao.textContent; botao.disabled = true; botao.textContent = t('salvando');
+  try {
+    const r = await fetch(comArq('/api/meu-evento/tarefa-propria'), { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ arquivo: ARQ || undefined, idioma: I18N.idioma, ...corpo }) });
+    const d = await r.json(); if (!r.ok) throw new Error(d.erro || t('erro_salvar'));
+    D = d; dlgT.close(); desenhar(); return true;
+  } catch (e) { erroT.textContent = e.message; erroT.hidden = false; return false; }
+  finally { botao.disabled = false; botao.textContent = txt; }
+}
+document.getElementById('btnCancelarTarefa').addEventListener('click', () => dlgT.close());
+formT.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const texto = formT.texto.value.trim();
+  if (!texto) { erroT.textContent = t('e_tarefa'); erroT.hidden = false; return; }
+  const base = { texto, meses: Number(formT.meses.value) };
+  const ok = tarefaEd ? await enviarTarefa({ op: 'editar', id: tarefaEd.id, ...base }, document.getElementById('btnSalvarTarefa'))
+    : await enviarTarefa({ op: 'criar', ...base, status: formT.status.value, obs: formT.obs.value }, document.getElementById('btnSalvarTarefa'));
+  if (ok) {
+    toast(tarefaEd ? t('salvo') : t('criada_ok'));
+    // a tarefa nova aparece mesmo com o filtro "a fazer" e a etapa fechada
+    if (!tarefaEd) {
+      const secs = D.cronograma.secoes || [];
+      if (!abertos.size) { const at = secs.find((x) => x.situacao === 'atual' || x.situacao === 'vencida'); if (at) abertos.add(at.rotulo); }
+      const s = secs.find((x) => x.itens.some((i) => i.propria && i.texto === texto)); if (s) abertos.add(s.rotulo);
+      if (filtro === 'feitas') filtro = 'afazer';
+      desenhar();
+    }
+  }
+});
+document.getElementById('btnApagarTarefa').addEventListener('click', () => { document.getElementById('zonaMotivo').hidden = false; formT.motivo.focus(); });
+document.getElementById('btnConfirmarApagar').addEventListener('click', async (e) => {
+  const motivo = formT.motivo.value.trim();
+  if (motivo.length < 5) { erroT.textContent = t('e_motivo'); erroT.hidden = false; formT.motivo.focus(); return; }
+  if (await enviarTarefa({ op: 'apagar', id: tarefaEd.id, motivo }, e.currentTarget)) toast(t('apagada_ok'));
+});
 
 // ---------------- Fornecedores ----------------
 function painelForn() {
@@ -335,6 +420,9 @@ conteudo.addEventListener('click', (e) => {
   const fl = e.target.closest('[data-filtro]'); if (fl) { filtro = fl.dataset.filtro; desenhar(); return; }
   const vs = e.target.closest('[data-visao]'); if (vs) { visao = vs.dataset.visao; try { localStorage.setItem('lotus-visao', visao); } catch {} desenhar(); return; }
   const pg = e.target.closest('[data-pagar]'); if (pg) { abrirPagamento(pg.dataset.pagar); return; }
+  if (e.target.closest('[data-nova-tarefa]')) { abrirTarefa(null); return; }
+  const et = e.target.closest('[data-editar-tarefa]');
+  if (et) { const it = Acomp.itensDoCronograma(D.cronograma).find((x) => x.chave === et.dataset.editarTarefa); if (it) abrirTarefa(it); return; }
   const ab = e.target.closest('[data-abrir]');
   if (ab && !e.target.closest('a')) { const id = ab.dataset.abrir; abertos.has(id) ? abertos.delete(id) : abertos.add(id); desenhar(); }
 });
@@ -348,7 +436,7 @@ conteudo.addEventListener('change', (e) => {
 
 (async () => {
   try {
-    const eu = await (await fetch('/api/eu')).json();
+    const eu = await (await fetch('/api/eu')).json(); EU = eu;
     if (eu.login) document.getElementById('quem').innerHTML = `${esc(eu.nome || eu.email)}<br><a href="/sair">${t('sair')}</a>`;
     await carregar();
   } catch (e) { conteudo.innerHTML = `<div class="card" style="color:var(--erro)">${esc(e.message)}</div>`; }

@@ -237,7 +237,7 @@ const EQUIPE = [
   /^GET \/imagens$/, /^GET \/api\/imagens(\/arquivo)?$/, /^POST \/api\/imagens\/(enviar|pasta)$/,
 ];
 const CASAL = [/^GET \/(inicio)?$/, /^GET \/api\/eu$/, /^GET \/meu-evento$/, /^GET \/api\/meu-evento$/,
-  /^POST \/api\/meu-evento\/(tarefa|pagamento)$/];
+  /^POST \/api\/meu-evento\/(tarefa|tarefa-propria|pagamento)$/];
 // rotas que mexem no computador onde o servidor roda: nunca no Lotus online
 const SO_LOCAL = [/^POST \/api\/(encerrar|abrir)$/];
 
@@ -327,7 +327,13 @@ function criarAuth({ arquivoUsuarios, arquivoSenhas, env = process.env, casalPor
         if (r.status !== 200 || !r.json.id_token) return falha('O Google recusou o login. Tente de novo.');
         ident = conferirIdToken(r.json.id_token, { clientId: c.clientId, nonce: estado.n });
       } catch (e) { return falha(e.message); }
-      const u = usuarios.obter(ident.email);
+      let u = usuarios.obter(ident.email);
+      // casal entrando pelo Google com o e-mail do contrato (o Google já confirmou que o e-mail é dele):
+      // primeiro acesso direto, sem CPF. Usuário bloqueado ou de outro perfil continua sem entrar.
+      if (!u && !usuarios.listar().some((x) => x.email === String(ident.email).toLowerCase())) {
+        const casal = casalPorEmail(ident.email);
+        if (casal && casal.arquivo) u = usuarios.salvar({ email: String(ident.email).toLowerCase(), nome: casal.nome || ident.nome || '', papel: 'casal', casal: casal.arquivo }, 'primeiro acesso do casal pelo Google');
+      }
       if (!u) return falha(`O e-mail ${ident.email} não tem acesso ao Lotus. Peça para a Tayná liberar.`);
       const sessao = assinar(c.segredo, { email: u.email, nome: ident.nome, foto: ident.foto, v: u.versao || 1, exp: Math.floor(Date.now() / 1000) + DURACAO_SESSAO });
       const destino = u.papel === 'casal' && estado.r === '/' ? '/meu-evento' : estado.r;
@@ -465,8 +471,9 @@ ${erro ? `<div class="erro" role="alert">${esc(textoErro(erro, lang))}</div>` : 
   <button type="submit">${t('entrar.botao')}</button>
   <div class="dica">${t('entrar.dica')}</div>
 </form>
-<div class="ou"><span>${t('entrar.equipe')}</span></div>
+<div class="ou"><span>${t('entrar.ou')}</span></div>
 <a class="google" href="/auth/google${voltar && voltar !== '/' ? `?voltar=${encodeURIComponent(voltar)}` : ''}">${G} ${t('entrar.google')}</a>
+<div class="nota" style="margin-top:8px">${t('entrar.google_dica')}</div>
 <div class="nota">${t('entrar.esqueceu')} · <a href="/privacidade" style="color:inherit">${t('entrar.privacidade')}</a></div></div></body></html>`;
 }
 function paginaNovaSenha(pend, erro, lang = 'pt') {

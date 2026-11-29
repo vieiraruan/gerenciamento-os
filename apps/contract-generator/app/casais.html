@@ -234,7 +234,7 @@ function etapaAtual(c) {
 function abaQuadro(el) {
   el.innerHTML = '<div class="card" style="padding:12px"><div id="kb"></div></div><div class="card" style="margin-top:14px"><h2>Burndown</h2><div id="bd"></div></div>';
   const desenhar = () => Acomp.quadro(document.getElementById('kb'), {
-    itens: Acomp.itensDoCronograma(P.cronograma), etapaAtual: Acomp.etapaAtual(P.cronograma), tagCasal: 'casal',
+    itens: Acomp.itensDoCronograma(P.cronograma), etapaAtual: Acomp.etapaAtual(P.cronograma), tagCasal: 'casal', tagCriada: 'criada pelo casal',
     onMudar: async (chave, mud) => {
       const it = Acomp.itensDoCronograma(P.cronograma).find((i) => i.chave === chave) || {};
       await api('/api/cronograma/tarefa', { arquivo: P.arquivo, chave, status_atual: it.status || '', ...mud });

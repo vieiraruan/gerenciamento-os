@@ -13,6 +13,7 @@
  */
 const http = require('http');
 const fs = require('fs');
+const crypto = require('crypto');
 const path = require('path');
 const { spawn } = require('child_process');
 const { parseTxt, parseData } = require('./parser');
@@ -518,6 +519,49 @@ function marcarTarefa(pedidoArquivo, corpo, usuario) {
   return montarChecklist(campos, vertenteDe(salvo, campos), undefined, salvo);
 }
 
+/** Tarefa própria (criar, editar ou apagar). O casal só mexe nas que ele criou; a equipe, em todas as criadas no Lotus.
+ *  As do modelo não se apagam: viram "Não se aplica". Apagar pede motivo (vai para o registro). */
+function tarefaPropria(pedidoArquivo, corpo, usuario) {
+  const { arquivo, campos, cliente } = contratoDe(pedidoArquivo);
+  if (!/^AS-/i.test(campos.numero_os || '')) throw new Error('O cronograma é só para casais de assessoria (AS).');
+  const lang = idiomas.valido(corpo.idioma) || 'pt';
+  const evento = ev.carregarEvento(DADOS, arquivo, campos, cliente);
+  const extras = [...(evento.tarefas_extras || [])];
+  const tarefas = { ...(evento.tarefas || {}) };
+  const doCasal = Boolean(usuario && usuario.papel === 'casal');
+  const texto = String(corpo.texto || '').replace(/\s+/g, ' ').trim().slice(0, 200);
+  const meses = Math.max(1, Math.min(12, parseInt(corpo.meses, 10) || 1));
+  const casal = `${campos.numero_os || ''} · ${campos.evento_nomes || ''}`;
+  const agora = new Date().toISOString();
+  const op = corpo.op || 'criar';
+  if (op === 'criar') {
+    if (!texto) throw new Error(idiomas.t(lang, 'tarefa.texto'));
+    if (extras.length >= 300) throw new Error(idiomas.t(lang, 'tarefa.limite'));
+    const id = crypto.randomBytes(6).toString('hex');
+    extras.push({ id, texto, meses, criada_por: doCasal ? 'casal' : 'equipe', criada_em: agora, email: (usuario && usuario.email) || '' });
+    const st = STATUS_TAREFA.includes(corpo.status) ? corpo.status : '';
+    const obs = String(corpo.obs || '').slice(0, 500);
+    if (st || obs) tarefas[`ex ${id}`] = { status: st, obs, editado_em: agora, ...(doCasal ? { editado_por: 'casal' } : {}), concluida_em: CONCLUIDO.has(st) ? agora : '' };
+    anotar({ acao: 'cronograma:nova-tarefa', casal, resumo: `Nova tarefa${doCasal ? ' do casal' : ''}: ${texto} (${meses} ${meses === 1 ? 'mês' : 'meses'} antes)`, depois: { texto, meses, status: st } });
+  } else {
+    const x = extras.find((e) => e.id === String(corpo.id || ''));
+    if (!x) throw new Error(idiomas.t(lang, 'tarefa.nao_achada'));
+    if (doCasal && x.criada_por !== 'casal') throw new Error(idiomas.t(lang, 'tarefa.so_suas'));
+    if (op === 'editar') {
+      if (!texto) throw new Error(idiomas.t(lang, 'tarefa.texto'));
+      const antes = { texto: x.texto, meses: x.meses };
+      Object.assign(x, { texto, meses, editada_em: agora });
+      anotar({ acao: 'cronograma:editar-tarefa', casal, resumo: `Tarefa alterada: ${antes.texto}${antes.texto !== texto ? ` → ${texto}` : ''}`, antes, depois: { texto, meses } });
+    } else if (op === 'apagar') {
+      const motivo = motivoObrigatorio(corpo.motivo);
+      extras.splice(extras.indexOf(x), 1);
+      const st = tarefas[`ex ${x.id}`]; delete tarefas[`ex ${x.id}`];
+      anotar({ acao: 'cronograma:apagar-tarefa', casal, resumo: `Tarefa apagada: ${x.texto}. Motivo: ${motivo}`, antes: { texto: x.texto, meses: x.meses, status: (st && st.status) || '' } });
+    } else throw new Error('Operação inválida.');
+  }
+  ev.salvarEvento(DADOS, arquivo, { ...evento, tarefas_extras: extras, tarefas });
+}
+
 /** Casal do acesso: o casal só vê o próprio evento; admin/equipe escolhem pelo endereço (prévia). */
 function casalDe(usuario, arquivoPedido) {
   const arq = usuario && usuario.papel === 'casal' ? usuario.casal : arquivoPedido;
@@ -539,6 +583,7 @@ function meuEvento(pedidoArquivo, { carregarFin = null, admin = false, idioma = 
   const rotuloEtapa = (m) => (m === 1 ? '1 MÊS ANTES' : `${m} MESES ANTES`);
   const tarefa = (i, sec) => ({ chave: i.chave, texto: tr(i.texto), concluida: i.concluida, status: i.status || '', obs: i.obs || '',
     atrasada: Boolean(i.atrasada), fornecedor: i.fornecedor || '', pelo_casal: i.editado_por === 'casal',
+    propria: Boolean(i.propria), id: i.id || '', criada_por: i.criada_por || '',
     etapa: sec ? sec.rotulo : rotuloEtapa(Number(i.mes_base) || 1), etapa_meses: sec ? sec.meses : Number(i.mes_base) || 1, prazo: sec ? sec.fim || '' : '' });
   const cadastros = new Map(fin.listarFornecedores(DADOS).map((c) => [c.id, c]));
   const recebimento = admin ? gestao.recebimentoCasal(arquivo, campos, f) : null;
@@ -855,6 +900,14 @@ const rotas = {
     return meuEvento(arquivo, { idioma: corpo.idioma || q.get('idioma') });
   },
 
+  // tarefas próprias: o casal cria as suas (e edita/apaga só as dele); a equipe, todas as criadas no Lotus
+  'POST /api/meu-evento/tarefa-propria': (q, corpo, u) => {
+    const arquivo = casalDe(u, corpo.arquivo);
+    if (corpo.status !== undefined && !STATUS_TAREFA.includes(corpo.status)) throw new Error('Situação inválida.');
+    tarefaPropria(arquivo, corpo, u);
+    return meuEvento(arquivo, { idioma: corpo.idioma || q.get('idioma') });
+  },
+
   // usuários do Lotus online (só admin)
   'GET /api/usuarios': () => ({
     login: AUTH.ativo,
@@ -1163,7 +1216,7 @@ const ROTULOS = {
   '/api/gerar': 'Contrato gerado', '/api/planilha/criar': 'Planilha do casal criada', '/api/evento': 'Dados do evento (checklist) salvos',
   '/api/evento/importar': 'Dados do evento importados da planilha', '/api/checklist/gerar': 'Checklist do dia gerado',
   '/api/pedidos/acao': 'Pedido do site atualizado', '/api/avisos': 'Avisos no celular configurados', '/api/gestao/relatorio-ir': 'Relatório do IR gerado',
-  '/api/financeiro/escrever-planilha': 'Planilha do casal reescrita com o financeiro do Lotus', '/api/meu-evento/tarefa': 'Atividade atualizada pelo casal',
+  '/api/financeiro/escrever-planilha': 'Planilha do casal reescrita com o financeiro do Lotus', '/api/meu-evento/tarefa': 'Atividade atualizada pelo casal', '/api/meu-evento/tarefa-propria': 'Tarefa própria (criada no Lotus)',
   '/api/meu-evento/pagamento': 'Pagamento enviado pelo casal',
 };
 function registrarAlteracao(req, res, url, ctx) {
