@@ -504,6 +504,6 @@ const exibirHora = (h) => { const m = /^(\d{2}):(\d{2})$/.exec(h || ''); return 
 
 module.exports = {
   CATEGORIAS: CATEGORIAS.map(([id, nome]) => ({ id, nome })), ROTULO_CATEGORIA, DIAS, categorizar,
-  localizarPlanilha, lerFinanceiro, lerTextoColado, aplicarPlanilha, carregarEvento, salvarEvento, importarFornecedores,
+  localizarPlanilha, lerFinanceiro, lerTextoColado, aplicarPlanilha, carregarEvento, salvarEvento, novoEvento, importarFornecedores,
   pendencias, linhaDoTempo, atividadesPadrao, exibirHora, normalizarHora, CAMPOS, itensPreenchidos, camposDa,
 };

@@ -562,6 +562,100 @@ function tarefaPropria(pedidoArquivo, corpo, usuario) {
   ev.salvarEvento(DADOS, arquivo, { ...evento, tarefas_extras: extras, tarefas });
 }
 
+// ---------------------------------------------------------------------------
+// Dados do casal (painel Casais, só admin): nomes, data, horário, local, convidados e contratante.
+// Grava no contrato (.txt) e no cadastro do cliente; o documento assinado não muda.
+// ---------------------------------------------------------------------------
+const CAMPOS_CASAL = {
+  contrato: { evento_nomes: 'Nomes', evento_data: 'Data do casamento', evento_periodo: 'Período previsto', evento_horario: 'Horário', evento_local: 'Local', convidados: 'Convidados' },
+  cliente: { nome: 'Contratante', cpf_cnpj: 'CPF/CNPJ', email: 'E-mail', telefone: 'Telefone' },
+};
+function dadosDoCasal(pedidoArquivo) {
+  const { arquivo, campos, cliente } = contratoDe(pedidoArquivo);
+  const pega = (fonte, chaves) => Object.fromEntries(Object.keys(chaves).map((k) => [k, String(fonte[k] ?? '')]));
+  const cli = pega(cliente, CAMPOS_CASAL.cliente);
+  if (!cli.cpf_cnpj && cliente.cpf) cli.cpf_cnpj = String(cliente.cpf);
+  const acessos = AUTH.ativo ? AUTH.usuarios.listar().filter((u) => u.papel === 'casal' && u.casal === arquivo).map((u) => u.email) : [];
+  return { arquivo, numero_os: campos.numero_os || '', contrato: pega(campos, CAMPOS_CASAL.contrato), cliente: cli, tem_cadastro: Boolean(campos.cliente), acessos };
+}
+function salvarDadosCasal(pedidoArquivo, corpo) {
+  const { arquivo, campos, cliente } = contratoDe(pedidoArquivo);
+  const limpa = (v, max = 200) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
+  const novoC = {}; const novoCli = {};
+  for (const k of Object.keys(CAMPOS_CASAL.contrato)) if (corpo.contrato && k in corpo.contrato) novoC[k] = limpa(corpo.contrato[k], k === 'evento_local' ? 300 : 200);
+  for (const k of Object.keys(CAMPOS_CASAL.cliente)) if (corpo.cliente && k in corpo.cliente) novoCli[k] = limpa(corpo.cliente[k]);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(novoC.evento_data || '')) novoC.evento_data = novoC.evento_data.split('-').reverse().join('/');
+  if (novoC.evento_data) novoC.evento_periodo = '';
+  // só valida (e grava) o que mudou: valor antigo em outro formato continua como estava
+  const cliAtual0 = { ...cliente, cpf_cnpj: cliente.cpf_cnpj || cliente.cpf || '' };
+  for (const k of Object.keys(novoC)) if (String(campos[k] ?? '') === novoC[k]) delete novoC[k];
+  for (const k of Object.keys(novoCli)) if (String(cliAtual0[k] ?? '') === novoCli[k]) delete novoCli[k];
+  // validação
+  if ('evento_nomes' in novoC && !novoC.evento_nomes) throw new Error('Informe os nomes do casal.');
+  if (novoC.evento_data) {
+    let d; try { d = parseData(novoC.evento_data); } catch { d = null; }
+    if (!d || Number.isNaN(d.getTime()) || d.getFullYear() < 2000 || d.getFullYear() > 2100) throw new Error('Data do casamento inválida (use DD/MM/AAAA).');
+  }
+  if (novoC.evento_horario && !/^\d{1,2}(:|h)\d{2}$|^\d{1,2}h$/i.test(novoC.evento_horario)) throw new Error('Horário inválido (ex.: 16:30).');
+  if (novoC.convidados && !/^\d{1,5}$/.test(novoC.convidados)) throw new Error('Convidados: só o número.');
+  if (novoCli.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(novoCli.email)) throw new Error('E-mail inválido.');
+  if (novoCli.email) novoCli.email = novoCli.email.toLowerCase();
+  if (novoCli.cpf_cnpj && ![11, 14].includes(novoCli.cpf_cnpj.replace(/\D/g, '').length)) throw new Error('CPF/CNPJ inválido (11 ou 14 números).');
+  // o que mudou
+  const antes = {}; const depois = {}; const rotulos = [];
+  const cliAtual = { ...cliente, cpf_cnpj: cliente.cpf_cnpj || cliente.cpf || '' };
+  for (const [k, v] of Object.entries(novoC)) if (String(campos[k] ?? '') !== v) { antes[k] = campos[k] || ''; depois[k] = v; rotulos.push(CAMPOS_CASAL.contrato[k]); }
+  for (const [k, v] of Object.entries(novoCli)) if (String(cliAtual[k] ?? '') !== v) { antes[`cliente.${k}`] = cliAtual[k] || ''; depois[`cliente.${k}`] = v; rotulos.push(CAMPOS_CASAL.cliente[k]); }
+  if (!rotulos.length) throw new Error('Nada foi alterado.');
+  const motivo = motivoObrigatorio(corpo.motivo);
+  const avisos = [];
+  // cadastro do cliente (cria se o contrato não tiver)
+  const mudouCli = Object.keys(depois).some((k) => k.startsWith('cliente.'));
+  let campoCliente = campos.cliente;
+  if (mudouCli) {
+    if (!campoCliente) {
+      const base = nomeArquivo(novoCli.nome || cliente.nome || campos.evento_nomes || arquivo).replace(/\.txt$/, '');
+      let nomeCli = `${base}.txt`;
+      for (let i = 2; fs.existsSync(path.join(DIR_CLIENTES, nomeCli)); i += 1) nomeCli = `${base}-${i}.txt`;
+      campoCliente = nomeCli.replace(/\.txt$/, '');
+    }
+    const arqCli = path.join(DIR_CLIENTES, nomeArquivo(campoCliente));
+    const atual = fs.existsSync(arqCli) ? lerTxt(arqCli) : {};
+    const outros = listarTxt(DADOS).filter((c) => c.arquivo !== arquivo && c.campos.cliente && nomeArquivo(c.campos.cliente) === nomeArquivo(campoCliente));
+    if (outros.length) avisos.push(`O cadastro de ${atual.nome || 'contratante'} também é usado em ${outros.map((c) => c.campos.evento_nomes || c.arquivo).join(', ')} — a mudança vale lá também.`);
+    const gravar = { ...atual, ...novoCli };
+    if (gravar.cpf_cnpj) delete gravar.cpf;
+    fs.mkdirSync(DIR_CLIENTES, { recursive: true });
+    fs.writeFileSync(arqCli, paraTxt(gravar, `Cliente: ${gravar.nome || ''}`));
+  }
+  // contrato
+  const novoContrato = { ...campos, ...novoC, ...(campoCliente ? { cliente: campoCliente } : {}) };
+  if (novoContrato.evento_data) delete novoContrato.evento_periodo;
+  fs.writeFileSync(path.join(DADOS, arquivo), paraTxt(novoContrato, `Contrato: ${novoContrato.evento_nomes}`));
+  // roteiro/checklist do dia: acompanha o contrato onde ainda estava igual ao que veio dele
+  try {
+    const evento = ev.carregarEvento(DADOS, arquivo, campos, cliente);
+    if (evento.atualizado_em) {
+      const velho = ev.novoEvento(campos, cliente); const novo = ev.novoEvento(novoContrato, { ...cliente, ...novoCli });
+      let mexeu = false;
+      for (const k of ['hora_cerimonia', 'local_cerimonia', 'local_recepcao', 'convidados']) {
+        if ((evento.info || {})[k] === velho.info[k] && velho.info[k] !== novo.info[k]) { evento.info[k] = novo.info[k]; mexeu = true; }
+      }
+      for (const p of ['noiva', 'noivo']) {
+        const e = (evento.casal || {})[p] || {}; const a = velho.casal[p]; const b = novo.casal[p];
+        for (const k of ['nome', 'telefone', 'email']) if (e[k] === a[k] && a[k] !== b[k]) { e[k] = b[k]; mexeu = true; }
+      }
+      if (mexeu) ev.salvarEvento(DADOS, arquivo, evento);
+    }
+  } catch (e) { avisos.push(`Roteiro do dia não atualizado: ${e.message}`); }
+  if (depois['cliente.email'] !== undefined && AUTH.ativo) {
+    const acessos = AUTH.usuarios.listar().filter((u) => u.papel === 'casal' && u.casal === arquivo && u.email !== depois['cliente.email']);
+    if (acessos.length) avisos.push(`O casal já entrou antes com ${acessos.map((u) => u.email).join(', ')} — esse acesso continua valendo. Para tirar, use Usuários.`);
+  }
+  anotar({ acao: 'casal:dados', casal: `${novoContrato.numero_os || ''} · ${novoContrato.evento_nomes || ''}`, resumo: `Dados do casal alterados (${rotulos.join(', ')}). Motivo: ${motivo}`, antes, depois });
+  return { avisos, alterados: rotulos };
+}
+
 /** Casal do acesso: o casal só vê o próprio evento; admin/equipe escolhem pelo endereço (prévia). */
 function casalDe(usuario, arquivoPedido) {
   const arq = usuario && usuario.papel === 'casal' ? usuario.casal : arquivoPedido;
@@ -811,6 +905,12 @@ const rotas = {
       } catch (e) { return { arquivo, nomes: campos.evento_nomes || arquivo, numero_os: campos.numero_os || '', erro: e.message }; }
     });
     return { hoje, casais: lista.sort((a, b) => (a.data || '9').localeCompare(b.data || '9')) };
+  },
+  'GET /api/casais/dados': (q) => dadosDoCasal(q.get('arquivo')),
+  'POST /api/casais/dados': (q, corpo) => {
+    const r = salvarDadosCasal(corpo.arquivo, corpo);
+    const { carregarFin } = contratosComFinanceiro();
+    return { ...r, painel: meuEvento(corpo.arquivo, { carregarFin, admin: true }) };
   },
   'GET /api/casais/painel': (q) => {
     const { carregarFin } = contratosComFinanceiro();
@@ -1216,7 +1316,7 @@ const ROTULOS = {
   '/api/gerar': 'Contrato gerado', '/api/planilha/criar': 'Planilha do casal criada', '/api/evento': 'Dados do evento (checklist) salvos',
   '/api/evento/importar': 'Dados do evento importados da planilha', '/api/checklist/gerar': 'Checklist do dia gerado',
   '/api/pedidos/acao': 'Pedido do site atualizado', '/api/avisos': 'Avisos no celular configurados', '/api/gestao/relatorio-ir': 'Relatório do IR gerado',
-  '/api/financeiro/escrever-planilha': 'Planilha do casal reescrita com o financeiro do Lotus', '/api/meu-evento/tarefa': 'Atividade atualizada pelo casal', '/api/meu-evento/tarefa-propria': 'Tarefa própria (criada no Lotus)',
+  '/api/financeiro/escrever-planilha': 'Planilha do casal reescrita com o financeiro do Lotus', '/api/meu-evento/tarefa': 'Atividade atualizada pelo casal', '/api/meu-evento/tarefa-propria': 'Tarefa própria (criada no Lotus)', '/api/casais/dados': 'Dados do casal',
   '/api/meu-evento/pagamento': 'Pagamento enviado pelo casal',
 };
 function registrarAlteracao(req, res, url, ctx) {

@@ -81,6 +81,25 @@
     .capa h2 { font-size: 22px; } dl.dados { grid-template-columns: 1fr; gap: 2px 0; } dl.dados dd { margin-bottom: 8px; }
     .grade { grid-template-columns: 1fr; }
   }
+  /* editar dados do casal */
+  dialog.ed { border: 0; border-radius: 16px; padding: 0; width: min(620px, calc(100vw - 24px)); max-height: calc(100vh - 24px); box-shadow: 0 20px 60px rgba(43,34,32,.25); }
+  dialog.ed::backdrop { background: rgba(43,34,32,.45); }
+  dialog.ed form { padding: 20px 22px; display: grid; grid-template-columns: 1fr 1fr; gap: 12px 14px; }
+  dialog.ed h3 { grid-column: 1 / -1; margin: 0; color: var(--marca); font-size: 19px; }
+  dialog.ed h4 { grid-column: 1 / -1; margin: 6px 0 -4px; font-size: 12px; text-transform: uppercase; letter-spacing: .4px; color: var(--suave); }
+  dialog.ed label { display: grid; gap: 4px; font-size: 13px; font-weight: 600; color: var(--texto); }
+  dialog.ed label.largo, dialog.ed .largo { grid-column: 1 / -1; }
+  dialog.ed input, dialog.ed textarea { font: inherit; font-weight: 400; border: 1px solid var(--borda); border-radius: 10px; padding: 9px 11px; min-height: 42px; width: 100%; box-sizing: border-box; }
+  dialog.ed input:focus, dialog.ed textarea:focus { outline: 2px solid var(--marca-2); outline-offset: 0; border-color: var(--marca-2); }
+  dialog.ed .chk { display: flex; align-items: center; gap: 8px; font-weight: 500; }
+  dialog.ed .chk input { width: 18px; min-height: 0; height: 18px; }
+  dialog.ed .nota { grid-column: 1 / -1; font-size: 12.5px; color: var(--suave); background: #faf5f2; border-radius: 10px; padding: 9px 12px; margin: 0; }
+  dialog.ed .erro { grid-column: 1 / -1; color: var(--erro); font-weight: 600; margin: 0; }
+  dialog.ed .botoes { grid-column: 1 / -1; display: flex; justify-content: flex-end; gap: 10px; }
+  dialog.ed .primario { background: var(--marca); color: #fff; border-color: var(--marca); }
+  dialog.ed [hidden] { display: none !important; }
+  .aviso-ok { background: #fff4dc; color: #6b4600; border-radius: 10px; padding: 10px 14px; margin: 0 0 12px; font-size: 13.5px; }
+  @media (max-width: 560px) { dialog.ed form { grid-template-columns: 1fr; padding: 18px 16px; } }
 </style>
 <link rel="stylesheet" href="/movel.css"><script src="/movel.js" defer></script>
 <script src="/acompanhamento.js"></script>
@@ -94,6 +113,30 @@
   <a class="voltar" id="voltar" href="/">← Início</a>
 </header>
 <main id="conteudo"><p class="s" style="text-align:center;padding:40px">Carregando…</p></main>
+
+<dialog class="ed" id="dlgDados" aria-labelledby="dlgDadosTit">
+  <form id="formDados" novalidate>
+    <h3 id="dlgDadosTit">Editar dados do casal</h3>
+    <h4>Casamento</h4>
+    <label class="largo">Nomes do casal *<input name="evento_nomes" required maxlength="200" placeholder="Ex.: Mayara e Ernando"></label>
+    <label>Data do casamento<input name="evento_data" type="date"></label>
+    <label>Horário da cerimônia<input name="evento_horario" type="time"></label>
+    <label class="chk largo"><input type="checkbox" name="sem_data"> Ainda sem data definida</label>
+    <label class="largo" data-periodo hidden>Período previsto<input name="evento_periodo" maxlength="200" placeholder="Ex.: final de julho de 2027"></label>
+    <label class="largo">Local<input name="evento_local" maxlength="300" placeholder="Vazio = a definir"></label>
+    <label>Convidados<input name="convidados" inputmode="numeric" maxlength="5"></label>
+    <h4>Contratante</h4>
+    <label class="largo">Nome completo<input name="nome" maxlength="200"></label>
+    <label>CPF / CNPJ<input name="cpf_cnpj" inputmode="numeric" maxlength="20" placeholder="Só números ou com pontos"></label>
+    <label>Telefone<input name="telefone" type="tel" maxlength="40"></label>
+    <label class="largo">E-mail (usado para o casal entrar no Lotus)<input name="email" type="email" maxlength="200" autocomplete="off"></label>
+    <p class="nota" id="notaAcesso"></p>
+    <label class="largo">Motivo da alteração * <span class="s" style="font-weight:400">(fica no registro de alterações)</span><textarea name="motivo" rows="2" maxlength="300" placeholder="Ex.: casal mudou a data; e-mail enviado pelo casal no WhatsApp"></textarea></label>
+    <p class="nota">Muda os dados no Lotus: cronograma, alertas, área do casal e acesso. O contrato assinado (documento) não muda; para gerar um novo, use Contratos.</p>
+    <p class="erro" id="erroDados" role="alert" hidden></p>
+    <div class="botoes"><button type="button" class="btn" id="btnCancelarDados">Cancelar</button><button type="submit" class="btn primario" id="btnSalvarDados">Salvar alterações</button></div>
+  </form>
+</dialog>
 
 <script>
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -167,7 +210,7 @@ function cartao(c) {
 }
 
 // ======================= PAINEL DO CASAL =======================
-let P = null; let aba = 'geral';
+let P = null; let aba = 'geral'; let AVISOS = [];
 async function painel(arquivo) {
   const v = document.getElementById('voltar'); v.href = '/casais'; v.textContent = '← Casais';
   P = await api(`/api/casais/painel?arquivo=${encodeURIComponent(arquivo)}`);
@@ -185,6 +228,7 @@ function desenharPainel() {
       <div class="info">${esc(ct.numero_os)} · ${esc(ct.linha)} · ${esc(ev.data_extenso || ev.data || ev.periodo || 'data a definir')}${ev.local ? ` · ${esc(ev.local)}` : ''}</div>
       ${dias !== null ? `<div class="info"><b style="color:var(--marca)">${contagem(dias)}</b></div>` : ''}</div>
       <div class="acoes">
+        <button type="button" class="btn" data-editar-dados>✎ Editar dados</button>
         <a class="btn" href="/meu-evento?arquivo=${enc}" target="_blank" rel="noopener">👁 Área do casal</a>
         <a class="btn" href="/gestao?casal=${enc}#financeiro">Financeiro</a>
         ${c ? `<a class="btn" href="/cronograma?casal=${enc}">Cronograma</a>` : ''}
@@ -194,6 +238,7 @@ function desenharPainel() {
       ${[['geral', 'Visão geral', criticos], ...(c ? [['quadro', 'Atividades', 0]] : []), ['forn', `Fornecedores (${P.fornecedores.length})`, 0], ['contrato', 'Contrato', 0]]
         .map(([id, rot, n]) => `<button role="tab" data-aba="${id}" aria-selected="${aba === id}">${rot}${n ? `<span class="n">${n}</span>` : ''}</button>`).join('')}
     </nav>
+    ${AVISOS.length ? `<div class="aviso-ok" role="status">${AVISOS.map(esc).join('<br>')}</div>` : ''}
     <div id="aba"></div>`;
   const el = document.getElementById('aba');
   if (aba === 'quadro' && c) abaQuadro(el);
@@ -262,13 +307,13 @@ function abaForn(el) {
 function abaContrato(el) {
   const ct = P.contrato, r = P.recebimento, ev = P.evento;
   const linha = (rot, v) => (v ? `<dt>${rot}</dt><dd>${v}</dd>` : '');
-  el.innerHTML = `<div class="dois"><div class="card"><h2>Contrato</h2><dl class="dados">
+  el.innerHTML = `<div class="dois"><div class="card"><h2 style="display:flex;justify-content:space-between;align-items:center;gap:8px">Contrato <button type="button" class="btn" data-editar-dados style="min-height:34px;padding:5px 11px;font-size:13px">✎ Editar dados</button></h2><dl class="dados">
       ${linha('Número', esc(ct.numero_os))}${linha('Linha', esc(ct.linha))}${linha('Serviços', esc(ct.servicos.join(' + ')))}
       ${linha('Contratante', esc(ct.cliente))}${linha('E-mail', ct.email ? `<a class="lk" href="mailto:${esc(ct.email)}">${esc(ct.email)}</a>` : '')}
       ${linha('Telefone', esc(ct.telefone))}${linha('Assinatura', esc(ct.assinatura))}
       ${linha('Casamento', esc(ev.data_extenso || ev.data || ev.periodo))}${linha('Horário', esc(ev.horario))}${linha('Local', esc(ct.local || ev.local))}
       ${linha('Convidados', esc(ct.convidados))}${linha('Destination', ct.destination ? 'sim' : 'não')}
-      ${linha('Área do casal', ct.acesso_casal ? '<span class="badge b-ok">pronta</span> <span class="s">e-mail do contrato + CPF no 1º acesso</span>' : '<span class="badge b-atr">falta e-mail ou CPF</span> <span class="s">preencha no cadastro do cliente (Contratos)</span>')}
+      ${linha('Área do casal', ct.acesso_casal ? '<span class="badge b-ok">pronta</span> <span class="s">e-mail do contrato + CPF no 1º acesso</span>' : '<span class="badge b-atr">falta e-mail ou CPF</span> <span class="s">preencha em ✎ Editar dados</span>')}
     </dl></div>
     <div class="card"><h2>Recebimentos da assessoria</h2>${r && r.total ? `
       <div class="s" style="margin:-6px 0 10px">${moeda(r.recebido)} de ${moeda(r.total)} · <b>${esc(r.status)}</b></div>
@@ -277,7 +322,54 @@ function abaContrato(el) {
       </tbody></table>` : '<p class="s" style="margin:0">Valor do contrato não informado.</p>'}</div></div>`;
 }
 
+
+// ---------------- editar dados do casal ----------------
+const dlgD = document.getElementById('dlgDados'); const formD = document.getElementById('formDados'); const erroD = document.getElementById('erroDados');
+let DADOS = null;
+const isoDe = (br) => { const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(br || ''); return m ? `${m[3]}-${m[2]}-${m[1]}` : ''; };
+const horaDe = (h) => { const m = /^(\d{1,2})(?::|h)?(\d{2})?$/i.exec(String(h || '').trim()); return m ? `${m[1].padStart(2, '0')}:${m[2] || '00'}` : ''; };
+function periodoVisivel() { formD.querySelector('[data-periodo]').hidden = !formD.sem_data.checked; formD.evento_data.disabled = formD.sem_data.checked; }
+async function abrirDados() {
+  erroD.hidden = true; formD.reset();
+  DADOS = await api(`/api/casais/dados?arquivo=${encodeURIComponent(P.arquivo)}`);
+  const c = DADOS.contrato, k = DADOS.cliente;
+  formD.evento_nomes.value = c.evento_nomes; formD.evento_data.value = isoDe(c.evento_data); formD.evento_horario.value = horaDe(c.evento_horario);
+  formD.sem_data.checked = !c.evento_data && Boolean(c.evento_periodo); formD.evento_periodo.value = c.evento_periodo;
+  formD.evento_local.value = c.evento_local; formD.convidados.value = c.convidados;
+  for (const n of ['nome', 'cpf_cnpj', 'telefone', 'email']) formD[n].value = k[n];
+  document.getElementById('notaAcesso').textContent = DADOS.acessos.length
+    ? `O casal já entrou com: ${DADOS.acessos.join(', ')}. Mudar o e-mail aqui não tira esse acesso (para isso, use Usuários).`
+    : 'O casal entra com este e-mail e, no 1º acesso, com o CPF/CNPJ como senha (ou pelo Google com o mesmo e-mail).';
+  periodoVisivel(); dlgD.showModal(); formD.evento_nomes.focus();
+}
+formD.sem_data.addEventListener('change', periodoVisivel);
+document.getElementById('btnCancelarDados').addEventListener('click', () => dlgD.close());
+formD.addEventListener('submit', async (e) => {
+  e.preventDefault(); erroD.hidden = true;
+  const erro = (m, campo) => { erroD.textContent = m; erroD.hidden = false; if (campo) formD[campo].focus(); };
+  if (!formD.evento_nomes.value.trim()) return erro('Informe os nomes do casal.', 'evento_nomes');
+  if (formD.motivo.value.trim().length < 5) return erro('Escreva o motivo da alteração (pelo menos 5 letras).', 'motivo');
+  const semData = formD.sem_data.checked;
+  const d = formD.evento_data.value;
+  const contrato = { evento_nomes: formD.evento_nomes.value, evento_data: semData ? '' : (d ? d.split('-').reverse().join('/') : ''),
+    evento_periodo: semData ? formD.evento_periodo.value : (d ? '' : DADOS.contrato.evento_periodo),
+    evento_horario: formD.evento_horario.value || (horaDe(DADOS.contrato.evento_horario) === '' ? DADOS.contrato.evento_horario : ''),
+    evento_local: formD.evento_local.value, convidados: formD.convidados.value };
+  // horário que já estava no mesmo formato não conta como mudança
+  if (horaDe(DADOS.contrato.evento_horario) === contrato.evento_horario) contrato.evento_horario = DADOS.contrato.evento_horario;
+  const cliente = {}; for (const n of ['nome', 'cpf_cnpj', 'telefone', 'email']) cliente[n] = formD[n].value;
+  const b = document.getElementById('btnSalvarDados'); b.disabled = true; b.textContent = 'Salvando…';
+  try {
+    const r = await api('/api/casais/dados', { arquivo: P.arquivo, contrato, cliente, motivo: formD.motivo.value });
+    dlgD.close(); P = r.painel; AVISOS = [`✔ Alterado: ${r.alterados.join(', ')}.`, ...r.avisos];
+    document.title = `${P.evento.nomes} · Casais · Lotus`; desenharPainel();
+    setTimeout(() => { AVISOS = []; }, 0);
+  } catch (err) { erro(err.message); }
+  finally { b.disabled = false; b.textContent = 'Salvar alterações'; }
+});
+
 conteudo.addEventListener('click', (e) => {
+  if (e.target.closest('[data-editar-dados]')) { abrirDados().catch((err) => alert(err.message)); return; }
   const f = e.target.closest('[data-f]');
   if (f) { const g = f.dataset.f; F[g] = g === 'alertas' ? !F.alertas : f.dataset.v; lista(); return; }
   const a = e.target.closest('[data-aba]'); if (a) { aba = a.dataset.aba; desenharPainel(); return; }

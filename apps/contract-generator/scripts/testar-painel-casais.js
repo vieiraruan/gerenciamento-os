@@ -158,6 +158,45 @@ async function servidor() {
     r = await pedir('GET', '/casais', { cookie: ADMIN }); assert.match(r.j, /acompanhamento\.js\?v=\d+/);
     ok('painel dos casais e avisos só para admin; casal e equipe barrados');
 
+    // editar dados do casal (só admin, com motivo, registrado)
+    const ev0 = (await pedir('GET', '/api/evento?arquivo=ana-e-bia.txt', { cookie: ADMIN })).j.evento;
+    ev0.info.observacoes = 'roteiro já mexido'; ev0.info.local_cerimonia = '';
+    assert.strictEqual((await pedir('POST', '/api/evento', { cookie: ADMIN, corpo: { arquivo: 'ana-e-bia.txt', evento: ev0 } })).status, 200);
+    let d = (await pedir('GET', '/api/casais/dados?arquivo=ana-e-bia.txt', { cookie: ADMIN })).j;
+    assert.strictEqual(d.contrato.evento_nomes, 'Ana e Bia'); assert.strictEqual(d.cliente.cpf_cnpj, '123.456.789-09'); assert.deepStrictEqual(d.acessos, ['casal@exemplo.com']);
+    const nova = emMeses(8); const novaBr = br(nova);
+    const corpoD = { arquivo: 'ana-e-bia.txt', contrato: { ...d.contrato, evento_nomes: 'Ana e Beatriz', evento_data: isoD(nova), evento_horario: '17:30', evento_local: 'Casa Vitória' },
+      cliente: { ...d.cliente, email: 'Ana.Nova@Gmail.com', telefone: '(81) 98888-2222' } };
+    r = await pedir('POST', '/api/casais/dados', { cookie: ADMIN, corpo: corpoD }); assert.strictEqual(r.status, 400); assert.match(r.j.erro, /motivo/i, 'sem motivo não salva');
+    assert.strictEqual((await pedir('POST', '/api/casais/dados', { cookie: ADMIN, corpo: { ...corpoD, contrato: { ...corpoD.contrato, evento_data: '31/02/2027x' }, motivo: 'teste de data' } })).status, 400, 'data inválida');
+    assert.strictEqual((await pedir('POST', '/api/casais/dados', { cookie: ADMIN, corpo: { ...corpoD, cliente: { ...corpoD.cliente, email: 'sem-arroba' }, motivo: 'teste de e-mail' } })).status, 400, 'e-mail inválido');
+    assert.strictEqual((await pedir('POST', '/api/casais/dados', { cookie: EQUIPE, corpo: { ...corpoD, motivo: 'equipe tentando' } })).status, 403, 'equipe não altera');
+    assert.strictEqual((await pedir('POST', '/api/casais/dados', { cookie: CASAL, corpo: { ...corpoD, motivo: 'casal tentando' } })).status, 403, 'casal não altera');
+    r = await pedir('POST', '/api/casais/dados', { cookie: ADMIN, corpo: { ...corpoD, motivo: 'Casal remarcou o casamento' } });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.j));
+    assert.deepStrictEqual(r.j.alterados, ['Nomes', 'Data do casamento', 'Horário', 'Local', 'E-mail', 'Telefone']);
+    assert.ok(r.j.avisos.some((a) => /casal@exemplo\.com/.test(a)), 'avisa que o acesso antigo continua');
+    assert.strictEqual(r.j.painel.evento.nomes, 'Ana e Beatriz'); assert.strictEqual(r.j.painel.evento.data, novaBr);
+    assert.strictEqual(r.j.painel.contrato.email, 'ana.nova@gmail.com'); assert.strictEqual(r.j.painel.burndown.casamento, isoD(nova), 'cronograma e burndown seguem a nova data');
+    const txt = fs.readFileSync(path.join(dados, 'ana-e-bia.txt'), 'utf8');
+    assert.match(txt, new RegExp(`evento_data: ${novaBr}`)); assert.match(txt, /numero_os: AS-0999/); assert.match(txt, /valor_total: 6000/, 'o resto do contrato fica');
+    assert.match(fs.readFileSync(path.join(dados, 'clientes', 'ana-cliente.txt'), 'utf8'), /email: ana\.nova@gmail\.com[\s\S]*cpf_cnpj: 123\.456\.789-09|cpf_cnpj: 123\.456\.789-09[\s\S]*email: ana\.nova@gmail\.com/);
+    r = await pedir('POST', '/api/casais/dados', { cookie: ADMIN, corpo: { ...corpoD, motivo: 'de novo igual' } });
+    assert.match(r.j.erro || '', /Nada foi alterado/);
+    me = (await pedir('GET', '/api/meu-evento', { cookie: CASAL })).j; assert.strictEqual(me.evento.nomes, 'Ana e Beatriz', 'o casal vê os dados novos');
+    const ev1 = (await pedir('GET', '/api/evento?arquivo=ana-e-bia.txt', { cookie: ADMIN })).j.evento;
+    assert.strictEqual(ev1.info.local_cerimonia, 'Casa Vitória', 'roteiro do dia recebe o local novo'); assert.strictEqual(ev1.info.hora_cerimonia, '17:30');
+    assert.strictEqual(ev1.info.observacoes, 'roteiro já mexido'); assert.strictEqual(ev1.casal.noivo.nome, 'Beatriz');
+    await new Promise((res) => setTimeout(res, 150));
+    const reg = JSON.stringify((await pedir('GET', '/api/registro', { cookie: ADMIN })).j);
+    assert.match(reg, /Dados do casal alterados \(Nomes, Data do casamento, Horário, Local, E-mail, Telefone\)\. Motivo: Casal remarcou o casamento/);
+    // casal sem cadastro de cliente: cria o cadastro
+    d = (await pedir('GET', '/api/casais/dados?arquivo=caio-e-davi.txt', { cookie: ADMIN })).j;
+    r = await pedir('POST', '/api/casais/dados', { cookie: ADMIN, corpo: { arquivo: 'caio-e-davi.txt', contrato: { ...d.contrato, evento_data: '', evento_periodo: 'final de 2027' }, cliente: { nome: 'Caio Lima', cpf_cnpj: '52998224725', email: 'caio@gmail.com', telefone: '' }, motivo: 'Cadastro do casal' } });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.j)); assert.strictEqual(r.j.painel.contrato.acesso_casal, true, 'com e-mail e CPF a área do casal fica pronta');
+    assert.strictEqual(r.j.painel.evento.periodo, 'final de 2027');
+    ok('editar dados do casal: nomes, data, horário, local e contratante; valida, pede motivo, registra; cria cadastro que faltava; só admin');
+
     // avisos pela tela
     r = await pedir('POST', '/api/avisos/teste', { cookie: ADMIN, corpo: {} }); assert.strictEqual(r.status, 400); assert.match(r.j.erro, /Ative/);
     r = await pedir('POST', '/api/avisos', { cookie: ADMIN, corpo: { notificacao: { ativo: true } } });
