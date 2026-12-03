@@ -104,7 +104,10 @@ function conectarLotus(endereco) {
  *  - financeiro (padrão): { numero, gerado_em, linhas } → escreve a aba FINANCEIRO do casal na hora
  *  - email:      { para, assunto, html, texto, responder_para, anexos: [{ nome, tipo, base64 }] } → envia pelo Gmail da empresa
  *  - horarios:   { dias, minutos, grade } → horários livres na agenda da empresa (Google Agenda)
- *  - agendar:    { inicio, minutos, titulo, descricao, convidado } → cria o evento e manda o convite ao casal
+ *  - agendar:    { inicio, minutos, titulo, descricao, convidado, meet } → cria o evento na agenda e manda o convite ao casal;
+ *                com meet: true e o serviço "Google Calendar API" ligado, cria também a sala do Google Meet
+ *  - eventos:    { de, ate } → compromissos da agenda (tela Agenda do Lotus, só equipe)
+ *  - cancelar:   { evento } → tira a reunião da agenda e avisa o convidado
  */
 function doPost(e) {
   const responder = (o) => ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);
@@ -119,6 +122,8 @@ function doPost(e) {
     if (acao === 'email') return responder(lotusEmail_(pedido));
     if (acao === 'horarios') return responder(lotusHorarios_(pedido));
     if (acao === 'agendar') return responder(lotusAgendar_(pedido));
+    if (acao === 'eventos') return responder(lotusEventos_(pedido));
+    if (acao === 'cancelar') return responder(lotusCancelar_(pedido));
     return responder({ erro: 'ação desconhecida' });
   } catch (x) {
     return responder({ erro: String(x && x.message || x) });
@@ -195,17 +200,68 @@ function lotusAgendar_(p) {
   if (isNaN(ini.getTime())) return { erro: 'horário inválido' };
   const fim = new Date(ini.getTime() + (Math.min(Number(p.minutos) || 30, 180)) * 60e3);
   const agenda = CalendarApp.getDefaultCalendar();
-  if (agenda.getEvents(ini, fim).some((ev) => !ev.isAllDayEvent())) return { erro: 'já existe compromisso neste horário' };
-  const opcoes = { description: String(p.descricao || '') };
-  if (p.convidado) { opcoes.guests = p.convidado; opcoes.sendInvites = true; }
-  const ev = agenda.createEvent(String(p.titulo || 'Conversa com a Tayná'), ini, fim, opcoes);
-  return { ok: true, evento: ev.getId(), em: new Date().toISOString() };
+  const trava = LockService.getScriptLock();
+  if (!trava.tryLock(20000)) return { erro: 'agenda ocupada, tente de novo' };
+  try {
+    if (agenda.getEvents(ini, fim).some((ev) => !ev.isAllDayEvent())) return { erro: 'já existe compromisso neste horário' };
+    const titulo = String(p.titulo || 'Reunião com a Tayná');
+    const descricao = String(p.descricao || '');
+    // com o serviço avançado "Google Calendar API" ligado: evento com sala do Google Meet
+    if (p.meet && typeof Calendar !== 'undefined') {
+      const recurso = {
+        summary: titulo, description: descricao,
+        start: { dateTime: ini.toISOString() }, end: { dateTime: fim.toISOString() },
+        attendees: p.convidado ? [{ email: String(p.convidado) }] : [],
+        conferenceData: { createRequest: { requestId: Utilities.getUuid(), conferenceSolutionKey: { type: 'hangoutsMeet' } } },
+        reminders: { useDefault: true },
+      };
+      const ev = Calendar.Events.insert(recurso, 'primary', { conferenceDataVersion: 1, sendUpdates: p.convidado ? 'all' : 'none' });
+      const meet = ev.hangoutLink || ((ev.conferenceData && ev.conferenceData.entryPoints) || []).filter((e) => e.entryPointType === 'video').map((e) => e.uri)[0] || '';
+      return { ok: true, evento: ev.id, meet, em: new Date().toISOString() };
+    }
+    const opcoes = { description: descricao };
+    if (p.convidado) { opcoes.guests = p.convidado; opcoes.sendInvites = true; }
+    const ev = agenda.createEvent(titulo, ini, fim, opcoes);
+    return { ok: true, evento: ev.getId(), meet: '', sem_meet: Boolean(p.meet), em: new Date().toISOString() };
+  } finally {
+    trava.releaseLock();
+  }
+}
+
+function lotusEventos_(p) {
+  const de = new Date(p.de); const ate = new Date(p.ate);
+  if (isNaN(de.getTime()) || isNaN(ate.getTime()) || ate <= de || ate - de > 62 * 86400e3) return { erro: 'período inválido' };
+  const fuso = Session.getScriptTimeZone();
+  const eventos = CalendarApp.getDefaultCalendar().getEvents(de, ate).slice(0, 500).map((ev) => {
+    const dia = ev.isAllDayEvent();
+    return { id: ev.getId(), titulo: ev.getTitle(), dia_todo: dia,
+      inicio: dia ? Utilities.formatDate(ev.getAllDayStartDate(), fuso, 'yyyy-MM-dd') : ev.getStartTime().toISOString(),
+      fim: dia ? Utilities.formatDate(ev.getAllDayEndDate(), fuso, 'yyyy-MM-dd') : ev.getEndTime().toISOString() };
+  });
+  return { ok: true, eventos };
+}
+
+function lotusCancelar_(p) {
+  const id = String(p.evento || '');
+  if (!id) return { erro: 'evento não informado' };
+  if (!/@/.test(id) && typeof Calendar !== 'undefined') {
+    try { Calendar.Events.remove('primary', id, { sendUpdates: 'all' }); return { ok: true }; } catch (x) {
+      if (/not found|deleted|404|410/i.test(String(x && x.message))) return { erro: 'evento não encontrado' };
+      throw x;
+    }
+  }
+  const ev = CalendarApp.getDefaultCalendar().getEventById(id.indexOf('@') >= 0 ? id : `${id}@google.com`);
+  if (!ev) return { erro: 'evento não encontrado' };
+  ev.deleteEvent();
+  return { ok: true };
 }
 
 /** Executar uma vez depois de atualizar o código: pede ao Google as permissões de e-mail e agenda. */
 function autorizarLotus() {
   Logger.log('E-mails restantes hoje: ' + MailApp.getRemainingDailyQuota());
   Logger.log('Agenda: ' + CalendarApp.getDefaultCalendar().getName());
+  if (typeof Calendar === 'undefined') Logger.log('ATENÇÃO: ligue o serviço "Google Calendar API" (Serviços +) para criar a sala do Google Meet.');
+  else Logger.log('Google Meet: ok (' + Calendar.Calendars.get('primary').summary + ')');
 }
 
 function sincronizar() {

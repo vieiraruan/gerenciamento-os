@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agenda · Lotus</title>
+<link rel="icon" type="image/png" href="/marca/icone.png">
+<style>
+  :root {
+    --marca: #824634; --marca-2: #a8705c; --fundo: #f8f3ef; --borda: #eadcd4; --texto: #2b2220; --suave: #6f625d;
+    --ok: #2f7a4f; --erro: #b3261e; --aviso: #9a6400; --raio: 12px;
+    --casamento: #824634; --reuniao: #1f5f8b; --google: #5f6b73; --bloqueio: #8e2a1c;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.45 "Segoe UI", system-ui, -apple-system, sans-serif; color: var(--texto); background: var(--fundo); }
+  header { background: #fffdfb; color: var(--marca); padding: 8px 24px; display: flex; align-items: center; gap: 18px; position: sticky; top: 0; z-index: 5; border-bottom: 1px solid var(--borda); box-shadow: 0 2px 10px rgba(130,70,52,.06); }
+  header img.logo { height: 58px; display: block; }
+  header .sep { width: 1px; align-self: stretch; background: var(--borda); margin: 6px 0; }
+  header h1 { font-size: 18px; margin: 0; font-weight: 600; }
+  header .sub { color: var(--suave); font-size: 13px; }
+  header .esp { flex: 1; }
+  header a.voltar { color: var(--marca); font-weight: 600; text-decoration: none; padding: 9px 12px; border-radius: 8px; white-space: nowrap; }
+  header a.voltar:hover { background: #f3ece7; }
+  main { max-width: 1280px; margin: 0 auto; padding: 18px 24px 48px; }
+  .barra { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
+  .barra h2 { margin: 0 8px; font-size: 24px; color: var(--marca); font-weight: 600; min-width: 210px; }
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; border: 1px solid var(--borda); background: #fff; color: var(--marca); border-radius: 10px; padding: 8px 13px; font: inherit; font-size: 14px; font-weight: 600; text-decoration: none; cursor: pointer; min-height: 40px; }
+  .btn:hover { border-color: var(--marca-2); }
+  .btn.ic { width: 40px; padding: 0; font-size: 20px; }
+  .btn.perigo { color: var(--erro); }
+  .legenda { display: flex; gap: 14px; flex-wrap: wrap; font-size: 13px; color: var(--suave); margin-left: auto; }
+  .legenda span { display: inline-flex; align-items: center; gap: 6px; }
+  .legenda i { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+  .aviso { background: #fff4dc; color: #6b4600; border-radius: 10px; padding: 9px 14px; margin: 0 0 12px; font-size: 13.5px; }
+  .layout { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 16px; align-items: start; }
+  .mes { background: #fff; border: 1px solid var(--borda); border-radius: var(--raio); overflow: hidden; }
+  .sem { display: grid; grid-template-columns: repeat(7, 1fr); background: #faf5f2; border-bottom: 1px solid var(--borda); }
+  .sem span { padding: 8px 10px; font-size: 12px; font-weight: 700; color: var(--suave); text-transform: uppercase; letter-spacing: .3px; }
+  .grade { display: grid; grid-template-columns: repeat(7, 1fr); }
+  .dia { min-height: 118px; border: 0; border-right: 1px solid var(--borda); border-bottom: 1px solid var(--borda); padding: 6px 6px 8px; text-align: left; background: #fff; font: inherit; color: inherit; cursor: pointer; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+  .dia:nth-child(7n) { border-right: 0; }
+  .dia:hover { background: #fdf9f6; }
+  .dia:focus-visible { outline: 3px solid var(--marca-2); outline-offset: -3px; }
+  .dia.fora { background: #fbf8f6; color: #b7aaa3; }
+  .dia.sel { background: #f6ece6; box-shadow: inset 0 0 0 2px var(--marca-2); }
+  .dia.bloq { background: repeating-linear-gradient(135deg, #fbeee9 0 6px, #fff 6px 12px); }
+  .dia .n { font-size: 13px; font-weight: 700; width: 26px; height: 26px; display: inline-grid; place-items: center; border-radius: 50%; }
+  .dia.hoje .n { background: var(--marca); color: #fff; }
+  .chip { display: block; font-size: 12px; line-height: 1.3; padding: 2px 6px; border-radius: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-left: 3px solid; }
+  .chip.c { background: #f6e9e3; border-color: var(--casamento); color: #5a2a1d; font-weight: 600; }
+  .chip.r { background: #e7f0f7; border-color: var(--reuniao); color: #173f5c; }
+  .chip.r.aguardando { background: #fff4dc; border-color: var(--aviso); color: #5d3d00; }
+  .chip.g { background: #f0f2f3; border-color: var(--google); color: #3b4449; }
+  .chip.b { background: #fbe9e5; border-color: var(--bloqueio); color: #6d1f14; font-weight: 600; }
+  .mais { font-size: 11.5px; color: var(--suave); padding-left: 4px; }
+  .pontos { display: none; gap: 3px; flex-wrap: wrap; }
+  .pontos i { width: 7px; height: 7px; border-radius: 50%; }
+  .painel { background: #fff; border: 1px solid var(--borda); border-radius: var(--raio); padding: 16px 18px; position: sticky; top: 92px; }
+  .painel h3 { margin: 0 0 2px; font-size: 18px; color: var(--marca); }
+  .painel h3::first-letter { text-transform: uppercase; }
+  .painel .s { font-size: 12.5px; color: var(--suave); }
+  .painel h4 { margin: 16px 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .4px; color: var(--suave); }
+  .item { border: 1px solid var(--borda); border-left: 4px solid; border-radius: 10px; padding: 8px 10px; margin-bottom: 8px; font-size: 14px; }
+  .item.c { border-left-color: var(--casamento); } .item.r { border-left-color: var(--reuniao); } .item.g { border-left-color: var(--google); } .item.b { border-left-color: var(--bloqueio); background: #fdf3f0; }
+  .item b { display: block; }
+  .item a { color: var(--marca); font-weight: 600; }
+  .vazio { color: var(--suave); font-size: 14px; margin: 10px 0; }
+  .badge { display: inline-block; font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 99px; background: #fff4dc; color: var(--aviso); margin-left: 4px; }
+  .acoes { margin-top: 14px; display: flex; gap: 8px; flex-wrap: wrap; }
+  .msg { font-size: 13px; margin-top: 8px; } .msg.erro { color: var(--erro); }
+  @media (max-width: 1000px) { .layout { grid-template-columns: 1fr; } .painel { position: static; } }
+  @media (max-width: 700px) {
+    header { padding: 6px 12px; gap: 10px; } header img.logo { height: 42px; } header .sub, header .sep { display: none; }
+    main { padding: 12px 10px 40px; }
+    .barra h2 { font-size: 20px; min-width: 0; flex: 1; text-align: center; margin: 0; }
+    .legenda { margin: 0; width: 100%; justify-content: center; }
+    .dia { min-height: 56px; padding: 4px; align-items: center; }
+    .dia .chip, .dia .mais { display: none; }
+    .pontos { display: flex; justify-content: center; }
+    .sem span { padding: 6px 0; text-align: center; font-size: 11px; }
+  }
+</style>
+<script src="/motivo.js"></script>
+</head>
+<body>
+<header>
+  <img class="logo" src="/marca/logo.png" alt="Tayná Alves Assessoria e Produção">
+  <div class="sep"></div>
+  <div><h1>Agenda</h1><div class="sub">Casamentos, reuniões e agenda Google da Tayná</div></div>
+  <div class="esp"></div>
+  <a class="voltar" href="/">← Início</a>
+</header>
+<main>
+  <div class="barra">
+    <button class="btn ic" id="ant" aria-label="Mês anterior">‹</button>
+    <h2 id="titulo" aria-live="polite">…</h2>
+    <button class="btn ic" id="prox" aria-label="Próximo mês">›</button>
+    <button class="btn" id="hoje">Hoje</button>
+    <div class="legenda" aria-hidden="true">
+      <span><i style="background:var(--casamento)"></i>Casamento</span>
+      <span><i style="background:var(--reuniao)"></i>Reunião do site</span>
+      <span><i style="background:var(--google)"></i>Agenda Google</span>
+      <span><i style="background:var(--bloqueio)"></i>Data bloqueada</span>
+    </div>
+  </div>
+  <div id="avisos"></div>
+  <div class="layout">
+    <section class="mes" aria-label="Calendário do mês">
+      <div class="sem" aria-hidden="true"><span>Dom</span><span>Seg</span><span>Ter</span><span>Qua</span><span>Qui</span><span>Sex</span><span>Sáb</span></div>
+      <div class="grade" id="grade"></div>
+    </section>
+    <aside class="painel" id="painel" aria-live="polite"></aside>
+  </div>
+</main>
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const pad = (n) => String(n).padStart(2, '0');
+const hora = (iso) => new Date(iso).toLocaleTimeString('pt-BR', { timeZone: 'America/Recife', hour: '2-digit', minute: '2-digit' });
+const longo = (iso) => new Date(`${iso}T12:00:00Z`).toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+let EU = { papel: 'admin' }; let A = null; let SEL = null;
+let MES = (new URLSearchParams(location.search).get('mes')) || '';
+
+async function api(url, corpo) {
+  const r = await fetch(url, corpo ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) } : {});
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.erro || 'Erro ao carregar.');
+  return d;
+}
+async function carregar() {
+  $('#grade').innerHTML = '<p class="vazio" style="grid-column:1/-1;padding:30px;text-align:center">Carregando…</p>';
+  try { A = await api(`/api/agenda${MES ? `?mes=${MES}` : ''}`); } catch (e) { $('#grade').innerHTML = `<p class="vazio" style="grid-column:1/-1;padding:30px">${esc(e.message)}</p>`; return; }
+  MES = A.mes;
+  history.replaceState(null, '', `/agenda?mes=${MES}`);
+  if (!SEL || !SEL.startsWith(MES)) SEL = A.hoje.startsWith(MES) ? A.hoje : `${MES}-01`;
+  desenhar();
+}
+function desenhar() {
+  const [a, m] = MES.split('-').map(Number);
+  const tit = new Date(Date.UTC(a, m - 1, 15)).toLocaleDateString('pt-BR', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+  $('#titulo').textContent = tit.charAt(0).toUpperCase() + tit.slice(1);
+  document.title = `Agenda · ${$('#titulo').textContent} · Lotus`;
+  const g = A.google;
+  $('#avisos').innerHTML = g.ok ? '' : `<p class="aviso">A agenda Google da Tayná não aparece aqui: ${esc(g.pendente ? 'a conexão com o Google não está configurada neste computador' : g.erro || 'sem resposta do Google')}. Casamentos, reuniões e bloqueios aparecem normalmente.</p>`;
+  const primeiro = new Date(Date.UTC(a, m - 1, 1)); const dias = new Date(Date.UTC(a, m, 0)).getUTCDate();
+  const inicio = primeiro.getUTCDay(); const total = Math.ceil((inicio + dias) / 7) * 7;
+  let h = '';
+  for (let i = 0; i < total; i++) {
+    const d = new Date(Date.UTC(a, m - 1, 1 - inicio + i)); const iso = d.toISOString().slice(0, 10);
+    const x = A.dias[iso] || { casamentos: [], reunioes: [], google: [], bloqueio: null };
+    const fora = !iso.startsWith(MES);
+    const chips = [
+      ...(x.bloqueio ? [`<span class="chip b">🔒 Bloqueada</span>`] : []),
+      ...x.casamentos.map((c) => `<span class="chip c" title="${esc(c.nomes)}">💍 ${esc(c.nomes)}</span>`),
+      ...x.reunioes.map((r) => `<span class="chip r ${r.estado}" title="${esc(r.nome)}">${hora(r.inicio)} ${esc(r.nome)}</span>`),
+      ...x.google.map((e) => `<span class="chip g" title="${esc(e.titulo)}">${e.dia_todo ? '' : `${hora(e.inicio)} `}${esc(e.titulo)}</span>`),
+    ];
+    const pontos = [x.bloqueio && 'bloqueio', ...x.casamentos.map(() => 'casamento'), ...x.reunioes.map(() => 'reuniao'), ...x.google.map(() => 'google')].filter(Boolean).slice(0, 6);
+    const resumo = [x.casamentos.length && `${x.casamentos.length} casamento(s)`, x.reunioes.length && `${x.reunioes.length} reunião(ões)`, x.google.length && `${x.google.length} compromisso(s)`, x.bloqueio && 'bloqueada'].filter(Boolean).join(', ');
+    h += `<button type="button" class="dia${fora ? ' fora' : ''}${iso === A.hoje ? ' hoje' : ''}${iso === SEL ? ' sel' : ''}${x.bloqueio ? ' bloq' : ''}" data-dia="${iso}" aria-label="${esc(longo(iso))}${resumo ? `: ${resumo}` : ''}" aria-pressed="${iso === SEL}">
+      <span class="n">${d.getUTCDate()}</span>${chips.slice(0, 4).join('')}${chips.length > 4 ? `<span class="mais">+${chips.length - 4} mais</span>` : ''}
+      <span class="pontos">${pontos.map((p) => `<i style="background:var(--${p})"></i>`).join('')}</span></button>`;
+  }
+  $('#grade').innerHTML = h;
+  desenharPainel();
+}
+function desenharPainel() {
+  const x = (A.dias && A.dias[SEL]) || { casamentos: [], reunioes: [], google: [], bloqueio: null };
+  const admin = EU.papel === 'admin';
+  const linkCasal = (c) => admin ? `<a href="/casais?arquivo=${encodeURIComponent(c.arquivo)}">${esc(c.nomes)}</a>` : esc(c.nomes);
+  let h = `<h3>${esc(longo(SEL))}</h3><div class="s">${SEL < A.hoje ? 'Data passada' : x.bloqueio || x.casamentos.length >= A.por_dia ? 'Aparece como <b>reservada</b> no site' : 'Aparece como <b>disponível</b> no site'}</div>`;
+  if (x.bloqueio) h += `<h4>Data bloqueada</h4><div class="item b"><b>🔒 Bloqueada para casamentos</b>${esc(x.bloqueio.motivo || '')}<div class="s">${esc(x.bloqueio.por || '')}</div></div>`;
+  h += '<h4>Casamentos</h4>' + (x.casamentos.length ? x.casamentos.map((c) => `<div class="item c"><b>💍 ${linkCasal(c)}</b>${esc(c.numero_os)} · ${esc(c.linha)}${c.horario ? ` · ${esc(c.horario)}` : ''}${c.local ? `<div class="s">${esc(c.local)}</div>` : ''}</div>`).join('') : '<p class="vazio">Nenhum casamento.</p>');
+  h += '<h4>Reuniões do site</h4>' + (x.reunioes.length ? x.reunioes.map((r) => `<div class="item r"><b>${hora(r.inicio)} · ${esc(r.nome)}${r.estado === 'aguardando' ? '<span class="badge">a confirmar</span>' : ''}</b>Reunião de alinhamento inicial
+      <div>${r.meet ? `<a href="${esc(r.meet)}" target="_blank" rel="noopener">📹 Google Meet</a> · ` : ''}${admin ? `<a href="/pedidos?id=${encodeURIComponent(r.pedido)}">ver pedido</a>` : ''}</div></div>`).join('') : '<p class="vazio">Nenhuma reunião.</p>');
+  if (A.google.ok) h += '<h4>Agenda Google da Tayná</h4>' + (x.google.length ? x.google.map((e) => `<div class="item g"><b>${e.dia_todo ? 'Dia inteiro' : `${hora(e.inicio)}–${hora(e.fim)}`}</b>${esc(e.titulo)}</div>`).join('') : '<p class="vazio">Nada na agenda Google.</p>');
+  if (admin && SEL >= A.hoje) h += `<div class="acoes">${x.bloqueio ? '<button class="btn" id="liberar">Liberar data no site</button>' : '<button class="btn perigo" id="bloquear">🔒 Bloquear data no site</button>'}</div>
+    <p class="s" style="margin-top:8px">Data bloqueada aparece como reservada no pedido de orçamento e não recebe reunião.</p><div class="msg" id="msg"></div>`;
+  $('#painel').innerHTML = h;
+  const acao = async (bloquear) => {
+    const motivo = await pedirMotivo({ titulo: `${bloquear ? 'Bloquear' : 'Liberar'} ${longo(SEL)}?`, texto: bloquear ? 'A data passa a aparecer como reservada no site.' : 'A data volta a aparecer como disponível no site (se não tiver casamento).', botao: bloquear ? 'Bloquear' : 'Liberar', perigo: bloquear });
+    if (!motivo) return;
+    try { await api('/api/agenda/bloqueio', { data: SEL, bloquear, motivo }); await carregar(); }
+    catch (e) { const m = $('#msg'); if (m) { m.className = 'msg erro'; m.textContent = e.message; } }
+  };
+  if ($('#bloquear')) $('#bloquear').onclick = () => acao(true);
+  if ($('#liberar')) $('#liberar').onclick = () => acao(false);
+}
+function mudarMes(n) {
+  const [a, m] = MES.split('-').map(Number); const d = new Date(Date.UTC(a, m - 1 + n, 1));
+  MES = `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}`; SEL = null; carregar();
+}
+$('#ant').onclick = () => mudarMes(-1); $('#prox').onclick = () => mudarMes(1);
+$('#hoje').onclick = () => { MES = ''; SEL = null; carregar(); };
+$('#grade').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-dia]'); if (!b) return;
+  const iso = b.dataset.dia;
+  if (!iso.startsWith(MES)) { MES = iso.slice(0, 7); SEL = iso; carregar(); return; }
+  SEL = iso; desenhar();
+  if (matchMedia('(max-width: 1000px)').matches) $('#painel').scrollIntoView({ behavior: 'smooth', block: 'start' });
+});
+(async () => {
+  try { const eu = await (await fetch('/api/eu')).json(); if (eu && eu.papel) EU = eu; } catch { /* no computador: admin */ }
+  carregar();
+})();
+</script>
+</body>
+</html>

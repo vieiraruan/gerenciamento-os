@@ -49,6 +49,15 @@ Abra o projeto em script.google.com, substitua todo o código pelo novo `Sincron
 Depois execute `instalar` de novo (recria os gatilhos); se o Google pedir, autorize de novo. Com a conexão direta,
 publique também a nova versão (Gerenciar implantações › editar › Nova versão).
 
+## Google Meet nas reuniões (uma vez, ~2 minutos)
+Quando o casal escolhe um horário no site, o Lotus já marca a reunião na agenda da conta da empresa e convida o casal.
+Para a reunião vir com sala do **Google Meet**:
+1. No editor do script, à esquerda, **Serviços › +** › escolha **Google Calendar API** › **Adicionar** (deixe o nome `Calendar`).
+2. Escolha a função **`autorizarLotus`** › **Executar** e autorize. No registro deve aparecer `Google Meet: ok`.
+3. Publique a nova versão: **Implantar › Gerenciar implantações** › lápis › Versão: *Nova versão* › Implantar.
+
+Sem o serviço, a reunião é marcada do mesmo jeito, só que sem a sala do Meet (o Lotus mostra o aviso em Pedidos do site).
+
 ## Como conferir
 - A tela inicial do aplicativo mostra quando foi a última cópia e se houve erro em algum casal.
 - `_DADOS DO SISTEMA/planilhas/_sincronizacao.json` lista cada pasta de casal: atualizada, sem mudança,

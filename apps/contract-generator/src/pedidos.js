@@ -265,12 +265,14 @@ function emailCasal(pedido) {
 function emailAlerta(pedido, tipo, urlLotus) {
   const o = pedido.orcamento;
   const agenda = pedido.agenda && pedido.agenda.inicio ? quando(pedido.agenda.inicio) : '';
-  const titulo = tipo === 'agenda' ? `Solicitação de agenda: ${pedido.nome} — ${agenda}` : `Novo pedido de orçamento: ${pedido.nome}`;
+  const marcada = tipo === 'agenda' && pedido.agenda && pedido.agenda.estado === 'confirmada';
+  const titulo = marcada ? `Reunião marcada: ${pedido.nome} — ${agenda}` : tipo === 'agenda' ? `Solicitação de agenda: ${pedido.nome} — ${agenda}` : `Novo pedido de orçamento: ${pedido.nome}`;
   const linha = (k, v) => (v ? `<tr><td style="color:${SUAVE};padding:3px 12px 3px 0;vertical-align:top">${k}</td><td>${v}</td></tr>` : '');
-  const html = moldura(`<p style="display:inline-block;background:#FDEBD9;color:#8A3B12;padding:3px 10px;border-radius:12px;font-size:12px;font-weight:bold;margin:0">${tipo === 'agenda' ? 'Solicitação de agenda · fechamento' : 'Novo pedido pelo site'}</p>
-<p style="font-size:18px;font-weight:bold;margin:10px 0">${esc(pedido.nome)}${tipo === 'agenda' ? ' querem conversar para fechar' : ''}</p>
+  const html = moldura(`<p style="display:inline-block;background:#FDEBD9;color:#8A3B12;padding:3px 10px;border-radius:12px;font-size:12px;font-weight:bold;margin:0">${marcada ? 'Reunião marcada · alinhamento inicial' : tipo === 'agenda' ? 'Solicitação de agenda · fechamento' : 'Novo pedido pelo site'}</p>
+<p style="font-size:18px;font-weight:bold;margin:10px 0">${esc(pedido.nome)}${marcada ? ' marcaram a reunião de alinhamento inicial' : tipo === 'agenda' ? ' querem conversar para fechar' : ''}</p>
 <table style="font-size:14px;border-collapse:collapse">
-${linha('Horário pedido', agenda ? `<b>${esc(agenda)}</b>` : '')}
+${linha(marcada ? 'Reunião' : 'Horário pedido', agenda ? `<b>${esc(agenda)}</b>${marcada ? ' (já está na sua agenda Google)' : ''}` : '')}
+${linha('Google Meet', marcada && pedido.agenda.meet ? `<a href="${esc(pedido.agenda.meet)}">${esc(pedido.agenda.meet)}</a>` : '')}
 ${linha('Casamento', [dataBr(pedido.data), esc(pedido.cidade), pedido.convidados ? `${pedido.convidados} convidados` : ''].filter(Boolean).join(' · '))}
 ${linha('Serviço', esc(o.servico ? o.servico.nome : 'Ainda não sei'))}
 ${linha('Orçamento prévio', o.total ? moeda(o.total) : '')}
@@ -279,7 +281,7 @@ ${linha('E-mail', esc(pedido.email))}
 ${linha('Idioma do casal', pedido.idioma && pedido.idioma !== 'pt' ? `<b>${esc(idiomas.NOMES[pedido.idioma] || pedido.idioma)}</b> (o orçamento foi enviado neste idioma)` : '')}
 ${linha('Mensagem', pedido.mensagem ? `"${esc(pedido.mensagem)}"` : '')}
 </table>
-<p style="margin:22px 0 0"><a href="${urlLotus}/pedidos?id=${pedido.id}" style="background:${TERRA};color:#fff;padding:12px 20px;border-radius:24px;text-decoration:none;font-weight:bold">${tipo === 'agenda' ? 'Confirmar no Lotus' : 'Abrir no Lotus'}</a></p>`);
+<p style="margin:22px 0 0"><a href="${urlLotus}/pedidos?id=${pedido.id}" style="background:${TERRA};color:#fff;padding:12px 20px;border-radius:24px;text-decoration:none;font-weight:bold">${tipo === 'agenda' && !marcada ? 'Confirmar no Lotus' : 'Abrir no Lotus'}</a></p>`);
   return { assunto: titulo, html, texto: `${titulo}. Abra no Lotus: ${urlLotus}/pedidos?id=${pedido.id}` };
 }
 

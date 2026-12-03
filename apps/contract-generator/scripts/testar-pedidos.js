@@ -19,8 +19,11 @@ fs.writeFileSync(path.join(dados, 'empresa.json'), JSON.stringify({ nome_fantasi
 const PORTA = 3395; const PORTA_G = 3394;
 fs.writeFileSync(path.join(dados, 'integracoes', 'google-planilhas.json'), JSON.stringify({ url: `http://127.0.0.1:${PORTA_G}/macros/s/t/exec`, chave: 'k' }));
 
-const H1 = '2026-11-12T22:00:00.000Z'; const H2 = '2026-11-13T13:00:00.000Z';
-const recebidos = []; let resposta = null;
+// horários no futuro (dias inteiros à frente, para o filtro de datas ocupadas valer)
+const diaMais = (n, h) => { const d = new Date(); d.setUTCDate(d.getUTCDate() + n); return `${d.toISOString().slice(0, 10)}T${h}:00:00.000Z`; };
+const H1 = diaMais(2, '22'); const H2 = diaMais(4, '13');
+const MEET = 'https://meet.google.com/abc-defg-hij';
+const recebidos = []; let resposta = null; let modoAgendar = 'ok';
 const google = http.createServer((req, res) => {
   let corpo = ''; req.on('data', (c) => { corpo += c; });
   req.on('end', () => {
@@ -28,7 +31,11 @@ const google = http.createServer((req, res) => {
       const p = JSON.parse(corpo); recebidos.push(p);
       resposta = p.chave !== 'k' ? { erro: 'chave inválida' }
         : p.acao === 'horarios' ? { ok: true, horarios: [H1, H2] }
-          : p.acao === 'agendar' ? { ok: true, evento: 'ev123' } : { ok: true };
+          : p.acao === 'agendar' ? ({ ok: { ok: true, evento: 'ev123', meet: p.meet ? MEET : '' }, falha: { erro: 'Google indisponível' },
+            ocupado: { erro: 'já existe compromisso neste horário' } })[modoAgendar]
+            : p.acao === 'eventos' ? { ok: true, eventos: [{ id: 'ev123@google.com', titulo: 'Reunião de alinhamento inicial: Marina', inicio: H1, fim: H1 },
+              { id: 'x1', titulo: 'Dentista', inicio: H1.replace('T22', 'T15'), fim: H1.replace('T22', 'T16') }] }
+              : { ok: true };
       res.writeHead(302, { Location: `http://127.0.0.1:${PORTA_G}/r` }); return res.end();
     }
     res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(resposta));
@@ -118,22 +125,74 @@ async function principal() {
   assert.strictEqual(pdf.tipo, 'application/pdf'); assert.strictEqual(pdf.b.subarray(0, 5).toString(), '%PDF-');
   ok('PDF do orçamento abre no Lotus');
 
+  // datas ocupadas no site: só as datas, sem nomes; bloqueio pela Tayná com motivo
+  let dt = await pedir('GET', '/api/publico/datas');
+  assert.ok(dt.j.ocupadas.includes('2027-10-10'), 'casamento do contrato aparece como reservado');
+  assert.ok(!/Ana|AS-0999|Bia/.test(JSON.stringify(dt.j)), 'site não recebe nomes nem números de contrato');
+  const diaH2 = new Date(new Date(H2).getTime() - 3 * 3600e3).toISOString().slice(0, 10);
+  assert.strictEqual((await pedir('POST', '/api/agenda/bloqueio', { data: diaH2 })).status, 400, 'bloquear pede motivo');
+  assert.strictEqual((await pedir('POST', '/api/agenda/bloqueio', { data: diaH2, motivo: 'Viagem da Tayná' })).status, 200);
+  dt = await pedir('GET', '/api/publico/datas'); assert.ok(dt.j.ocupadas.includes(diaH2), 'data bloqueada aparece como reservada');
+  let hs = await pedir('GET', '/api/publico/horarios');
+  assert.deepStrictEqual(hs.j.horarios.map((x) => x.inicio), [H1], 'dia bloqueado (ou de casamento) não oferece reunião');
+  assert.strictEqual((await pedir('POST', '/api/agenda/bloqueio', { data: diaH2, bloquear: false, motivo: 'Viagem cancelada' })).status, 200);
+  hs = await pedir('GET', '/api/publico/horarios'); assert.strictEqual(hs.j.horarios.length, 2, 'liberada, volta a ter horário');
+  ok('site: datas reservadas sem nomes; Tayná bloqueia/libera data com motivo e o dia some dos horários de reunião');
+
   assert.strictEqual((await pedir('POST', '/api/publico/agenda', { id: p.j.id, token: 'x'.repeat(36), inicio: H1 })).status, 400);
   assert.strictEqual((await pedir('POST', '/api/publico/agenda', { id: p.j.id, token: p.j.token, inicio: '2026-11-20T10:00:00.000Z' })).status, 400);
   const ag = await pedir('POST', '/api/publico/agenda', { id: p.j.id, token: p.j.token, inicio: H1 });
   assert.strictEqual(ag.status, 200, JSON.stringify(ag.j));
-  ok('pedido de horário: chave errada e horário fora da lista recusados; horário livre aceito');
-
-  await esperar(() => recebidos.some((r) => r.acao === 'email' && /Solicitação de agenda/.test(r.assunto || '')));
-  ok('alerta de solicitação de agenda enviado à Tayná');
-
-  const conf = await pedir('POST', '/api/pedidos/acao', { id: p.j.id, acao: 'confirmar' });
-  assert.strictEqual(conf.status, 200, JSON.stringify(conf.j));
+  assert.strictEqual(ag.j.confirmada, true); assert.strictEqual(ag.j.meet, MEET);
   const evento = recebidos.find((r) => r.acao === 'agendar');
-  assert.strictEqual(evento.inicio, H1); assert.strictEqual(evento.convidado, 'marina@exemplo.com');
-  const depois = (await pedir('GET', '/api/pedidos')).j.pedidos.find((x) => x.id === p.j.id);
-  assert.strictEqual(depois.agenda.estado, 'confirmada'); assert.strictEqual(depois.estado, 'em_conversa');
-  ok('Tayná confirma: evento no Google Agenda com convite ao casal');
+  assert.strictEqual(evento.inicio, H1); assert.strictEqual(evento.convidado, 'marina@exemplo.com'); assert.strictEqual(evento.meet, true);
+  assert.match(evento.titulo, /Reunião de alinhamento inicial: Marina/);
+  let depois = (await pedir('GET', '/api/pedidos')).j.pedidos.find((x) => x.id === p.j.id);
+  assert.strictEqual(depois.agenda.estado, 'confirmada'); assert.strictEqual(depois.agenda.meet, MEET); assert.strictEqual(depois.estado, 'em_conversa');
+  assert.strictEqual((await pedir('POST', '/api/publico/agenda', { id: p.j.id, token: p.j.token, inicio: H2 })).status, 400, 'não marca duas vezes');
+  ok('horário livre: reunião marcada na hora na agenda Google, com Google Meet e convite ao casal');
+
+  await esperar(() => recebidos.some((r) => r.acao === 'email' && /Reunião marcada/.test(r.assunto || '')));
+  assert.ok(recebidos.find((r) => /Reunião marcada/.test(r.assunto || '')).html.includes(MEET));
+  ok('Tayná recebe o aviso "Reunião marcada" com o link do Meet');
+
+  // tela Agenda da equipe: casamento, reunião (sem repetir o evento do Google) e agenda Google
+  const mesH1 = new Date(new Date(H1).getTime() - 3 * 3600e3).toISOString().slice(0, 7);
+  const am = await pedir('GET', `/api/agenda?mes=${mesH1}`);
+  assert.strictEqual(am.status, 200, JSON.stringify(am.j)); assert.ok(am.j.google.ok);
+  const diaH1 = Object.entries(am.j.dias).find(([, x]) => x.reunioes.length);
+  assert.ok(diaH1 && diaH1[1].reunioes[0].meet === MEET && diaH1[1].reunioes[0].nome === 'Marina e Rafael', JSON.stringify(diaH1));
+  assert.deepStrictEqual(diaH1[1].google.map((g) => g.titulo), ['Dentista'], 'evento da reunião não aparece duas vezes');
+  const out = (await pedir('GET', '/api/agenda?mes=2027-10')).j; assert.strictEqual(out.dias['2027-10-10'].casamentos[0].nomes, 'Ana e Bia');
+  ok('Agenda da equipe: casamentos, reuniões com Meet e agenda Google no mesmo mês');
+
+  // cancelar reunião: pede motivo e tira da agenda Google
+  assert.strictEqual((await pedir('POST', '/api/pedidos/acao', { id: p.j.id, acao: 'cancelar_reuniao' })).status, 400, 'cancelar pede motivo');
+  const canc = await pedir('POST', '/api/pedidos/acao', { id: p.j.id, acao: 'cancelar_reuniao', motivo: 'Casal pediu outro dia' });
+  assert.strictEqual(canc.status, 200, JSON.stringify(canc.j));
+  assert.strictEqual(recebidos.find((r) => r.acao === 'cancelar').evento, 'ev123');
+  depois = (await pedir('GET', '/api/pedidos')).j.pedidos.find((x) => x.id === p.j.id);
+  assert.strictEqual(depois.agenda.estado, 'cancelada');
+  ok('Tayná cancela a reunião (com motivo): sai da agenda Google');
+
+  // Google fora: o pedido fica aguardando e a Tayná marca depois; horário tomado: o casal escolhe outro
+  const p2 = await pedir('POST', '/api/publico/orcamento', { ...FORM, email: 'p2@exemplo.com' });
+  modoAgendar = 'falha';
+  let a2 = await pedir('POST', '/api/publico/agenda', { id: p2.j.id, token: p2.j.token, inicio: H2 });
+  assert.strictEqual(a2.status, 200); assert.strictEqual(a2.j.confirmada, false);
+  let x2 = (await pedir('GET', '/api/pedidos')).j.pedidos.find((x) => x.id === p2.j.id);
+  assert.strictEqual(x2.agenda.estado, 'aguardando'); assert.match(x2.agenda.erro_google, /indisponível/);
+  await esperar(() => recebidos.some((r) => r.acao === 'email' && /Solicitação de agenda/.test(r.assunto || '')));
+  modoAgendar = 'ok';
+  assert.strictEqual((await pedir('POST', '/api/pedidos/acao', { id: p2.j.id, acao: 'confirmar' })).status, 200);
+  x2 = (await pedir('GET', '/api/pedidos')).j.pedidos.find((x) => x.id === p2.j.id);
+  assert.strictEqual(x2.agenda.estado, 'confirmada'); assert.strictEqual(x2.agenda.meet, MEET);
+  const p3 = await pedir('POST', '/api/publico/orcamento', { ...FORM, email: 'p3@exemplo.com' });
+  modoAgendar = 'ocupado';
+  const a3 = await pedir('POST', '/api/publico/agenda', { id: p3.j.id, token: p3.j.token, inicio: H1, idioma: 'en' });
+  assert.strictEqual(a3.status, 400); assert.match(a3.j.erro, /just taken|ocupado/);
+  modoAgendar = 'ok';
+  ok('Google fora do ar: pedido fica "aguardando" e a Tayná marca (com Meet); horário tomado: o casal escolhe outro');
 
   for (let i = 0; i < 5; i++) await pedir('POST', '/api/publico/orcamento', { ...FORM, email: `c${i}@exemplo.com` });
   const demais = await pedir('POST', '/api/publico/orcamento', { ...FORM, email: 'c9@exemplo.com' });

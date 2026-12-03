@@ -34,6 +34,7 @@ const avisos = require('./avisos');
 const imagens = require('./imagens');
 const idiomas = require('./idiomas');
 const registro = require('./registro');
+const agenda = require('./agenda');
 const { AsyncLocalStorage } = require('async_hooks');
 
 // Registro de alterações: cada pedido que grava algo anota aqui o que fez (e o motivo, quando exigido)
@@ -400,19 +401,51 @@ function limitar(req, tipo, maximo, janelaMs = 3600e3) {
 }
 
 let CACHE_HORARIOS = { t: 0, horarios: [] };
+// eventos da agenda Google da Tayná por mês (tela Agenda da equipe), 5 minutos
+const CACHE_GOOGLE = new Map();
+async function eventosGoogle(mesIso) {
+  const c = CACHE_GOOGLE.get(mesIso);
+  if (c && Date.now() - c.t < 300e3) return c.r;
+  const [a, m] = mesIso.split('-').map(Number);
+  const de = new Date(Date.UTC(a, m - 1, 1, 3)).toISOString(); const ate = new Date(Date.UTC(a, m, 1, 3)).toISOString();
+  let r;
+  try { r = await planilhaGoogle.chamar(DADOS, 'eventos', { de, ate }, { tempo: 20000 }); } catch (e) { r = { erro: e.message }; }
+  if (r.erro === 'ação desconhecida') r = { erro: 'atualize o script do Google para ver a agenda aqui' };
+  CACHE_GOOGLE.set(mesIso, { t: r.ok ? Date.now() : Date.now() - 240e3, r });
+  return r;
+}
 async function horariosLivres(forcar = false) {
   if (!forcar && Date.now() - CACHE_HORARIOS.t < 180e3) return CACHE_HORARIOS.horarios;
   const r = await planilhaGoogle.chamar(DADOS, 'horarios', { dias: 10, minutos: 30 }, { tempo: 20000 });
   const horarios = r.ok ? (r.horarios || []).map((inicio) => ({ inicio, rotulo: pedidos.rotuloHorario(inicio) })) : [];  // rótulo em pt; o site pede ?idioma
   CACHE_HORARIOS = { t: r.ok ? Date.now() : 0, horarios };
-  return horarios;
+  // dia de casamento (ou data bloqueada) não tem reunião
+  const ocupadas = new Set(agenda.datasOcupadas(DADOS, listarTxt(DADOS)).ocupadas);
+  return horarios.filter((h) => !ocupadas.has(agenda.diaRecife(h.inicio)));
 }
 
 /** Aviso no celular da Tayná (notificação e/ou WhatsApp): só o primeiro nome, a data, o serviço e o link. */
+const TITULO_REUNIAO = 'Reunião de alinhamento inicial';
+const MINUTOS_REUNIAO = 30;
+function descricaoReuniao(p) {
+  return [`${TITULO_REUNIAO} — pedido do site (${p.orcamento && p.orcamento.servico ? p.orcamento.servico.nome : 'serviço a definir'}).`,
+    `WhatsApp: ${pedidos.formatarTelefone(p.whatsapp) || 'não informado'}`, p.data ? `Casamento: ${pedidos.dataBr(p.data)}${p.cidade ? `, ${p.cidade}` : ''}` : '',
+    p.idioma && p.idioma !== 'pt' ? `Idioma do casal: ${idiomas.NOMES[p.idioma] || p.idioma}` : '',
+    `Lotus: ${URL_LOTUS}/pedidos?id=${p.id}`].filter(Boolean).join('\n');
+}
+/** Cria a reunião na agenda Google da Tayná (com Google Meet, se o script já tiver o serviço) e convida o casal. */
+async function marcarReuniao(p) {
+  const r = await planilhaGoogle.chamar(DADOS, 'agendar', { inicio: p.agenda.inicio, minutos: MINUTOS_REUNIAO, meet: true,
+    titulo: `${TITULO_REUNIAO}: ${p.nome} (Tayná Alves Assessoria)`, descricao: descricaoReuniao(p), convidado: p.email });
+  return r;
+}
+
 async function avisarTayna(p, tipo) {
   const primeiro = String(p.nome || '').trim().split(/\s+/)[0] || 'Um casal';
+  const marcada = p.agenda && p.agenda.estado === 'confirmada';
   const msg = tipo === 'agenda'
-    ? { titulo: 'Pedido de conversa pelo site', texto: `${primeiro} pediu conversa em ${pedidos.rotuloHorario(p.agenda && p.agenda.inicio)}. Confirme no Lotus.` }
+    ? (marcada ? { titulo: 'Reunião marcada pelo site', texto: `${primeiro}: reunião de alinhamento inicial em ${pedidos.rotuloHorario(p.agenda.inicio)}${p.agenda.meet ? ' (Google Meet)' : ''}. Já está na sua agenda.` }
+      : { titulo: 'Pedido de conversa pelo site', texto: `${primeiro} pediu conversa em ${pedidos.rotuloHorario(p.agenda && p.agenda.inicio)}. Confirme no Lotus.` })
     : { titulo: 'Novo pedido de orçamento', texto: [primeiro, p.data ? `casamento em ${pedidos.dataBr(p.data)}` : 'data a definir', p.cidade || '',
       p.orcamento && p.orcamento.servico ? p.orcamento.servico.nome : 'serviço a definir'].filter(Boolean).join(' · ') };
   const r = await avisos.enviar(DADOS, { ...msg, link: `${URL_LOTUS}/pedidos?id=${p.id}` });
@@ -771,8 +804,24 @@ const rotas = {
     if (!ok) throw new Error(idiomas.t(corpo.idioma, 'site.nao_encontrado'));
     const livres = await horariosLivres(true);
     if (!livres.some((h) => h.inicio === corpo.inicio)) throw new Error(idiomas.t(p.idioma, 'site.ocupado'));
-    p.agenda = { inicio: corpo.inicio, pedido_em: new Date().toISOString(), estado: 'aguardando' };
-    p.historico.push(`${new Date().toISOString()} - Casal pediu conversa em ${pedidos.rotuloHorario(corpo.inicio)}.`);
+    if (p.agenda && p.agenda.estado === 'confirmada') throw new Error(idiomas.t(p.idioma, 'site.ja_marcada'));
+    const agora = new Date().toISOString();
+    p.agenda = { inicio: corpo.inicio, pedido_em: agora, estado: 'aguardando' };
+    // tendo vaga, já marca: evento na agenda Google da Tayná, sala do Meet e convite para o casal
+    let r = {};
+    try { r = await marcarReuniao(p); } catch (e) { r = { erro: e.message }; }
+    if (r.ok) {
+      p.agenda = { ...p.agenda, estado: 'confirmada', confirmada_em: agora, automatica: true, evento: r.evento || '', meet: r.meet || '' };
+      if (p.estado === 'novo') p.estado = 'em_conversa';
+      p.historico.push(`${agora} - Reunião marcada pelo casal em ${pedidos.rotuloHorario(corpo.inicio)}: evento na agenda Google${r.meet ? ' com Google Meet' : ''}; convite enviado para ${p.email}.`);
+      CACHE_HORARIOS.t = 0;
+    } else if (/compromisso/.test(r.erro || '')) {
+      CACHE_HORARIOS.t = 0;
+      throw new Error(idiomas.t(p.idioma, 'site.ocupado'));
+    } else {
+      p.agenda.erro_google = r.pendente ? 'Google não configurado' : (r.erro || '');
+      p.historico.push(`${agora} - Casal pediu conversa em ${pedidos.rotuloHorario(corpo.inicio)} (não marcou sozinho: ${p.agenda.erro_google || 'sem resposta do Google'}; confirmar no Lotus).`);
+    }
     pedidos.salvar(DADOS, p);
     avisarTayna(p, 'agenda').catch(() => {});
     if (emailAlertas()) {
@@ -780,7 +829,27 @@ const rotas = {
       planilhaGoogle.chamar(DADOS, 'email', { ...a, para: emailAlertas(), nome_remetente: 'Lotus' })
         .then((r) => { const atual = pedidos.carregar(DADOS, p.id); atual.emails.agenda = r; pedidos.salvar(DADOS, atual); }).catch(() => {});
     }
-    return { ok: true, rotulo: pedidos.rotuloHorario(corpo.inicio, p.idioma) };
+    return { ok: true, rotulo: pedidos.rotuloHorario(corpo.inicio, p.idioma), confirmada: p.agenda.estado === 'confirmada', meet: p.agenda.meet || '' };
+  },
+
+  // ---- Agenda: datas ocupadas (site, sem nomes) e mês da equipe ----
+  'GET /api/publico/datas': (q, c, u, req) => {
+    limitar(req, 'datas', 120);
+    return agenda.datasOcupadas(DADOS, listarTxt(DADOS));
+  },
+  'GET /api/agenda': async (q) => {
+    const mesIso = q.get('mes') || agenda.hojeRecife().slice(0, 7);
+    const google = await eventosGoogle(mesIso);
+    return { ...agenda.mes(DADOS, listarTxt(DADOS), pedidos.listar(DADOS), mesIso, google.eventos || []),
+      google: { ok: Boolean(google.ok), erro: google.erro || '', pendente: Boolean(google.pendente) } };
+  },
+  'POST /api/agenda/bloqueio': (q, corpo, u) => {
+    const sim = corpo.bloquear !== false;
+    const motivo = motivoObrigatorio(corpo.motivo);
+    const r = agenda.bloquear(DADOS, { data: corpo.data, bloquear: sim, motivo, por: (u && u.email) || '' });
+    CACHE_HORARIOS.t = 0; CACHE_GOOGLE.clear();
+    anotar({ acao: sim ? 'agenda:bloquear' : 'agenda:liberar', resumo: `Agenda: data ${pedidos.dataBr(corpo.data)} ${sim ? 'bloqueada' : 'liberada'}. Motivo: ${motivo}`, antes: r.antes, depois: r.depois });
+    return { ok: true };
   },
 
   // ---- Imagens compartilhadas (equipe e admin) ----
@@ -824,16 +893,27 @@ const rotas = {
       p.historico.push(`${agora} - Situação: ${corpo.estado}.`);
     } else if (corpo.acao === 'confirmar') {
       if (!p.agenda) throw new Error('O casal ainda não pediu horário.');
-      const descricao = [`Conversa de fechamento — pedido do site (${p.orcamento.servico ? p.orcamento.servico.nome : 'serviço a definir'}).`,
-        `WhatsApp: ${pedidos.formatarTelefone(p.whatsapp) || 'não informado'}`, p.data ? `Casamento: ${pedidos.dataBr(p.data)}${p.cidade ? `, ${p.cidade}` : ''}` : '',
-        `Lotus: ${URL_LOTUS}/pedidos?id=${p.id}`].filter(Boolean).join('\n');
-      const r = await planilhaGoogle.chamar(DADOS, 'agendar', { inicio: p.agenda.inicio, minutos: 30,
-        titulo: `Conversa com ${p.nome} (Tayná Alves Assessoria)`, descricao, convidado: p.email });
+      if (p.agenda.estado === 'confirmada') throw new Error('Esta reunião já está marcada.');
+      const r = await marcarReuniao(p);
       if (r.pendente) throw new Error('A conexão com o Google não está configurada neste computador.');
       if (r.erro) throw new Error(`Não consegui marcar na agenda: ${r.erro}`);
-      p.agenda = { ...p.agenda, estado: 'confirmada', confirmada_em: agora, evento: r.evento };
+      p.agenda = { ...p.agenda, estado: 'confirmada', confirmada_em: agora, evento: r.evento || '', meet: r.meet || '' };
+      delete p.agenda.erro_google;
       if (p.estado === 'novo') p.estado = 'em_conversa';
-      p.historico.push(`${agora} - Conversa confirmada no Google Agenda; convite enviado para ${p.email}.`);
+      p.historico.push(`${agora} - Reunião confirmada no Google Agenda${r.meet ? ' com Google Meet' : ''}; convite enviado para ${p.email}.`);
+      CACHE_HORARIOS.t = 0;
+    } else if (corpo.acao === 'cancelar_reuniao') {
+      if (!p.agenda || p.agenda.estado !== 'confirmada') throw new Error('Não há reunião marcada.');
+      const motivo = motivoObrigatorio(corpo.motivo);
+      if (p.agenda.evento) {
+        const r = await planilhaGoogle.chamar(DADOS, 'cancelar', { evento: p.agenda.evento });
+        if (r.erro && !/não encontrad/i.test(r.erro)) throw new Error(`Não consegui tirar da agenda Google: ${r.erro}`);
+        if (r.pendente) throw new Error('A conexão com o Google não está configurada neste computador.');
+      }
+      p.agenda = { ...p.agenda, estado: 'cancelada', cancelada_em: agora, motivo_cancelamento: motivo };
+      p.historico.push(`${agora} - Reunião cancelada (tirada da agenda Google; o casal recebe o aviso do Google). Motivo: ${motivo}`);
+      anotar({ resumo: `Pedido do site: reunião de ${p.nome} cancelada. Motivo: ${motivo}` });
+      CACHE_HORARIOS.t = 0;
     } else if (corpo.acao === 'recusar_horario') {
       if (!p.agenda) throw new Error('Não há horário pedido.');
       p.agenda = { ...p.agenda, estado: 'recusada' };
@@ -1316,7 +1396,7 @@ const ROTULOS = {
   '/api/gerar': 'Contrato gerado', '/api/planilha/criar': 'Planilha do casal criada', '/api/evento': 'Dados do evento (checklist) salvos',
   '/api/evento/importar': 'Dados do evento importados da planilha', '/api/checklist/gerar': 'Checklist do dia gerado',
   '/api/pedidos/acao': 'Pedido do site atualizado', '/api/avisos': 'Avisos no celular configurados', '/api/gestao/relatorio-ir': 'Relatório do IR gerado',
-  '/api/financeiro/escrever-planilha': 'Planilha do casal reescrita com o financeiro do Lotus', '/api/meu-evento/tarefa': 'Atividade atualizada pelo casal', '/api/meu-evento/tarefa-propria': 'Tarefa própria (criada no Lotus)', '/api/casais/dados': 'Dados do casal',
+  '/api/financeiro/escrever-planilha': 'Planilha do casal reescrita com o financeiro do Lotus', '/api/meu-evento/tarefa': 'Atividade atualizada pelo casal', '/api/meu-evento/tarefa-propria': 'Tarefa própria (criada no Lotus)', '/api/casais/dados': 'Dados do casal', '/api/agenda/bloqueio': 'Agenda',
   '/api/meu-evento/pagamento': 'Pagamento enviado pelo casal',
 };
 function registrarAlteracao(req, res, url, ctx) {
@@ -1353,7 +1433,7 @@ async function atender(req, res, url) {
       res.writeHead(302, { Location: `/gestao${casal ? `?casal=${encodeURIComponent(casal)}` : ''}#financeiro` }); return res.end();
     }
     // Tela inicial (painel de aplicativos) e aplicativos
-    const paginas = { '/': 'inicio.html', '/inicio': 'inicio.html', '/contratos': 'index.html', '/index.html': 'index.html', '/checklist': 'checklist.html', '/financeiro': 'financeiro.html', '/gestao': 'gestao.html', '/usuarios': 'usuarios.html', '/meu-evento': 'meu-evento.html', '/casais': 'casais.html', '/imagens': 'imagens.html', '/pedidos': 'pedidos.html', '/cronograma': 'cronograma.html', '/privacidade': 'privacidade.html' };
+    const paginas = { '/': 'inicio.html', '/inicio': 'inicio.html', '/contratos': 'index.html', '/index.html': 'index.html', '/checklist': 'checklist.html', '/financeiro': 'financeiro.html', '/gestao': 'gestao.html', '/usuarios': 'usuarios.html', '/meu-evento': 'meu-evento.html', '/casais': 'casais.html', '/imagens': 'imagens.html', '/agenda': 'agenda.html', '/pedidos': 'pedidos.html', '/cronograma': 'cronograma.html', '/privacidade': 'privacidade.html' };
     if (req.method === 'GET' && paginas[url.pathname]) {
       // versão no endereço da logo/ícone: quando a marca muda, o navegador busca a nova
       const versao = (n) => Math.round(fs.statSync(path.join(RAIZ, 'templates', 'marca', `${n}.png`)).mtimeMs);

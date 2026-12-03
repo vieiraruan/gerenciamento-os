@@ -29,7 +29,7 @@
   .badge { display: inline-block; font-size: 11.5px; font-weight: 700; padding: 2px 9px; border-radius: 99px; background: #efe9e5; color: var(--suave); }
   .b-novo { background: #f3e1da; color: var(--marca); } .b-em_conversa { background: #e3eef6; color: #1f4e78; }
   .b-fechado { background: #e6f2ea; color: var(--ok); } .b-descartado { background: #efe9e5; color: var(--suave); }
-  .b-aguardando { background: #fdebd9; color: #8a3b12; } .b-confirmada { background: #e6f2ea; color: var(--ok); } .b-recusada { background: #fbeceb; color: var(--erro); }
+  .b-aguardando { background: #fdebd9; color: #8a3b12; } .b-confirmada { background: #e6f2ea; color: var(--ok); } .b-recusada, .b-cancelada { background: #fbeceb; color: var(--erro); }
   .s { font-size: 12.5px; color: var(--suave); }
   .vazio { padding: 30px; text-align: center; color: var(--suave); }
   dl { display: grid; grid-template-columns: 130px 1fr; gap: 6px 12px; margin: 14px 0; font-size: 14px; } dt { color: var(--suave); } dd { margin: 0; }
@@ -59,7 +59,7 @@
   dialog.cel .bt button { font: inherit; font-weight: 600; border-radius: 10px; padding: 9px 14px; border: 1px solid var(--marca); background: #fff; color: var(--marca); cursor: pointer; }
   dialog.cel .bt .pri { background: var(--marca); color: #fff; }
 </style>
-<link rel="stylesheet" href="/movel.css"><script src="/movel.js" defer></script><script src="/campos.js" defer></script>
+<link rel="stylesheet" href="/movel.css"><script src="/movel.js" defer></script><script src="/campos.js" defer></script><script src="/motivo.js"></script>
 </head>
 <body>
 <header>
@@ -102,7 +102,7 @@ const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const brl = (v) => `R$ ${Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const NOMES = { novo: 'Novo', em_conversa: 'Em conversa', fechado: 'Fechado', descartado: 'Descartado' };
-const AGENDA = { aguardando: 'Aguardando você', confirmada: 'Confirmada', recusada: 'Recusada' };
+const AGENDA = { aguardando: 'Aguardando você', confirmada: 'Marcada', recusada: 'Recusada', cancelada: 'Cancelada' };
 let DADOS = { pedidos: [] }; let filtro = 'abertos'; let selecionado = new URLSearchParams(location.search).get('id');
 
 async function api(url, corpo) {
@@ -170,11 +170,15 @@ function detalhe() {
       <dt>E-mail</dt><dd>${esc(p.email)}</dd>
       <dt>Orçamento prévio</dt><dd>${p.total ? `<b>${brl(p.total)}</b>` : 'tabela de referência'} · <a href="/api/pedidos/pdf?id=${p.id}" target="_blank">ver PDF</a><br>${situacaoEmail(p.emails && p.emails.casal)}</dd>
       ${p.avisos && p.avisos.novo ? `<dt>Aviso no celular</dt><dd>${[p.avisos.novo.notificacao && (p.avisos.novo.notificacao.ok ? '<span style="color:var(--ok)">notificação ✔</span>' : `<span style="color:var(--erro)">notificação: ${esc(p.avisos.novo.notificacao.erro)}</span>`), p.avisos.novo.whatsapp && (p.avisos.novo.whatsapp.ok ? '<span style="color:var(--ok)">WhatsApp ✔</span>' : `<span style="color:var(--erro)">WhatsApp: ${esc(p.avisos.novo.whatsapp.erro)}</span>`)].filter(Boolean).join(' · ') || '<span class="s">nenhum canal ativo</span>'}</dd>` : ''}
-      ${ag ? `<dt>Conversa</dt><dd><b>${esc(ag.rotulo)}</b> · <span class="badge b-${ag.estado}">${AGENDA[ag.estado]}</span></dd>` : ''}
+      ${ag ? `<dt>Reunião</dt><dd><b>${esc(ag.rotulo)}</b> · <span class="badge b-${ag.estado}">${AGENDA[ag.estado]}</span>${ag.estado === 'confirmada' && ag.automatica ? ' <span class="s">marcada pelo casal no site</span>' : ''}
+        ${ag.estado === 'confirmada' ? (ag.meet ? `<br><a href="${esc(ag.meet)}" target="_blank" rel="noopener">📹 Entrar no Google Meet</a>` : '<br><span class="s">Sem sala do Meet (ligue o serviço Google Calendar API no script do Google).</span>') : ''}
+        ${ag.estado === 'aguardando' && ag.erro_google ? `<br><span class="s" style="color:var(--erro)">Não marcou sozinha: ${esc(ag.erro_google)}</span>` : ''}
+        ${ag.estado === 'cancelada' && ag.motivo_cancelamento ? `<br><span class="s">Motivo: ${esc(ag.motivo_cancelamento)}</span>` : ''}</dd>` : ''}
     </dl>
     ${p.mensagem ? `<div class="msgc">“${esc(p.mensagem)}”</div>` : ''}
     <div class="acoes">
-      ${ag && ag.estado === 'aguardando' ? `<button class="verde" id="aConfirmar">Confirmar conversa de ${esc(ag.rotulo)}</button><button id="aRecusar">Não posso neste horário</button>` : ''}
+      ${ag && ag.estado === 'aguardando' ? `<button class="verde" id="aConfirmar">Marcar reunião de ${esc(ag.rotulo)}</button><button id="aRecusar">Não posso neste horário</button>` : ''}
+      ${ag && ag.estado === 'confirmada' ? '<button id="aCancelar">Cancelar reunião</button>' : ''}
       ${p.whatsapp_link ? `<a class="${ag && ag.estado === 'aguardando' ? '' : 'verde'}" href="${esc(p.whatsapp_link)}" target="_blank" rel="noopener">Responder no WhatsApp</a>` : ''}
       <div class="linha2">
         <select id="aEstado">${Object.entries(NOMES).map(([k, v]) => `<option value="${k}" ${k === p.estado ? 'selected' : ''}>${v}</option>`).join('')}</select>
@@ -189,8 +193,12 @@ function detalhe() {
     try { await api('/api/pedidos/acao', { id: p.id, ...dados }); await carregar(); const m = $('#aMsg'); if (m) { m.className = 'msg ok'; m.textContent = 'Pronto.'; } }
     catch (e) { msg.className = 'msg erro'; msg.textContent = e.message; if (botao) botao.disabled = false; }
   };
-  if ($('#aConfirmar')) $('#aConfirmar').onclick = (e) => acao({ acao: 'confirmar' }, e.target, 'Marcando no Google Agenda e enviando o convite…');
+  if ($('#aConfirmar')) $('#aConfirmar').onclick = (e) => acao({ acao: 'confirmar' }, e.target, 'Marcando na agenda Google (com Meet) e enviando o convite…');
   if ($('#aRecusar')) $('#aRecusar').onclick = (e) => acao({ acao: 'recusar_horario' }, e.target);
+  if ($('#aCancelar')) $('#aCancelar').onclick = async (e) => {
+    const motivo = await pedirMotivo({ titulo: `Cancelar a reunião de ${p.nome}?`, texto: `Sai da sua agenda Google e o casal recebe o aviso de cancelamento do Google (${p.email}).`, botao: 'Cancelar reunião', perigo: true });
+    if (motivo) acao({ acao: 'cancelar_reuniao', motivo }, e.target, 'Tirando da agenda Google…');
+  };
   $('#aEstado').onchange = (e) => acao({ acao: 'estado', estado: e.target.value });
   $('#aReenviar').onclick = (e) => { if (confirm(`Enviar de novo o orçamento prévio para ${p.email}?`)) acao({ acao: 'reenviar' }, e.target, 'Enviando…'); };
 }

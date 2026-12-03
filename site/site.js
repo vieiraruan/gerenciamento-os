@@ -44,6 +44,71 @@
   preencherServicos(SERVICOS_PADRAO);
   api(`/api/publico/servicos?idioma=${LANG}`).then((j) => { if (j.servicos && j.servicos.length) preencherServicos(j.servicos.map((s) => [s.id, s.nome])); }).catch(() => {});
 
+  // ---- calendário de datas (o Lotus diz só quais datas estão reservadas, sem nomes) ----
+  const LOCAL = { pt: 'pt-BR', en: 'en-GB', es: 'es-ES', fr: 'fr-FR', de: 'de-DE' }[LANG] || 'pt-BR';
+  const SEG_PRIMEIRO = ['es', 'fr', 'de'].includes(LANG); // semana começa na segunda na Europa
+  const campoData = document.querySelector('#formOrc [name="data"]');
+  const calEl = $('#calendario'); const btnCal = $('#btnCal'); const calStatus = $('#calStatus');
+  const pad = (n) => String(n).padStart(2, '0');
+  const isoDe = (a, m, d) => `${a}-${pad(m + 1)}-${pad(d)}`;
+  const hoje = (() => { const d = new Date(Date.now() - 3 * 3600e3); return d.toISOString().slice(0, 10); })(); // Recife
+  let OCUP = null; let carregandoDatas = null;
+  let vista = (() => { const [a, m] = hoje.split('-').map(Number); return { a, m: m - 1 }; })();
+  function carregarDatas() {
+    if (OCUP) return Promise.resolve(OCUP);
+    if (!carregandoDatas) carregandoDatas = api('/api/publico/datas').then((j) => { OCUP = new Set(j.ocupadas || []); return OCUP; }).catch(() => { carregandoDatas = null; return null; });
+    return carregandoDatas;
+  }
+  const dataOcupada = (v) => Boolean(v && OCUP && OCUP.has(v));
+  function mostrarStatus() {
+    const v = campoData.value;
+    if (!v) { calStatus.hidden = true; return; }
+    if (!OCUP) { carregarDatas().then((o) => { if (o) mostrarStatus(); }); return; }
+    const [txt, cls] = v < hoje ? [t('cal.passada'), 'ruim'] : OCUP.has(v) ? [t('cal.ocupada_txt'), 'ruim'] : [t('cal.livre_txt'), 'bom'];
+    calStatus.textContent = txt; calStatus.className = `cal-status ${cls}`; calStatus.hidden = false;
+    campoData.setAttribute('aria-invalid', cls === 'ruim' ? 'true' : 'false');
+    if (cls === 'ruim' && v >= hoje && calEl.hidden) abrirCal(true);
+  }
+  function desenharCal() {
+    const { a, m } = vista;
+    const primeiro = new Date(Date.UTC(a, m, 1)); const dias = new Date(Date.UTC(a, m + 1, 0)).getUTCDate();
+    const desloc = (primeiro.getUTCDay() - (SEG_PRIMEIRO ? 1 : 0) + 7) % 7;
+    const fmtMes = new Intl.DateTimeFormat(LOCAL, { month: 'long', year: 'numeric', timeZone: 'UTC' });
+    const fmtSem = new Intl.DateTimeFormat(LOCAL, { weekday: 'narrow', timeZone: 'UTC' });
+    const fmtLongo = new Intl.DateTimeFormat(LOCAL, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+    const semanas = []; for (let i = 0; i < 7; i++) semanas.push(fmtSem.format(new Date(Date.UTC(2024, 0, (SEG_PRIMEIRO ? 1 : 7) + i))));
+    const mesAtual = hoje.slice(0, 7) === isoDe(a, m, 1).slice(0, 7);
+    let h = `<div class="cal-topo"><button type="button" class="cal-nav" data-cal="-1" aria-label="${t('cal.ant')}" ${mesAtual ? 'disabled' : ''}>‹</button>
+      <p class="cal-mes" aria-live="polite">${((x) => x.charAt(0).toUpperCase() + x.slice(1))(fmtMes.format(primeiro))}</p><button type="button" class="cal-nav" data-cal="1" aria-label="${t('cal.prox')}">›</button></div>
+      <div class="cal-grade" role="presentation">${semanas.map((x) => `<span class="cal-sem" aria-hidden="true">${x}</span>`).join('')}`;
+    for (let i = 0; i < desloc; i++) h += '<span></span>';
+    for (let d = 1; d <= dias; d++) {
+      const iso = isoDe(a, m, d); const passada = iso < hoje; const oc = !passada && dataOcupada(iso);
+      const rot = `${fmtLongo.format(new Date(`${iso}T12:00:00Z`))}${oc ? ` · ${t('cal.reservada')}` : passada ? '' : ` · ${t('cal.livre')}`}`;
+      h += `<button type="button" class="cal-dia${oc ? ' ocupada' : ''}${iso === hoje ? ' hoje' : ''}" data-dia="${iso}" aria-label="${rot}" ${passada || oc ? 'disabled' : ''} aria-pressed="${campoData.value === iso}">${d}</button>`;
+    }
+    h += `</div><p class="cal-legenda"><span><i class="l-livre"></i>${t('cal.livre')}</span><span><i class="l-ocup"></i>${t('cal.reservada')}</span></p>`;
+    calEl.innerHTML = h;
+  }
+  function abrirCal(sim) {
+    calEl.hidden = !sim; btnCal.setAttribute('aria-expanded', String(sim));
+    btnCal.querySelector('span').textContent = sim ? t('cal.fechar') : t('cal.ver');
+    if (sim) {
+      if (campoData.value && campoData.value >= hoje) { const [a, m] = campoData.value.split('-').map(Number); vista = { a, m: m - 1 }; }
+      desenharCal(); carregarDatas().then(() => { if (!calEl.hidden) desenharCal(); });
+    }
+  }
+  btnCal.addEventListener('click', () => abrirCal(calEl.hidden));
+  calEl.addEventListener('click', (e) => {
+    const nav = e.target.closest('[data-cal]');
+    if (nav) { vista.m += Number(nav.dataset.cal); if (vista.m < 0) { vista.m = 11; vista.a--; } if (vista.m > 11) { vista.m = 0; vista.a++; } desenharCal(); return; }
+    const dia = e.target.closest('[data-dia]');
+    if (dia && !dia.disabled) { campoData.value = dia.dataset.dia; desenharCal(); mostrarStatus(); calEl.querySelector(`[data-dia="${dia.dataset.dia}"]`).focus(); }
+  });
+  campoData.min = hoje;
+  campoData.addEventListener('change', mostrarStatus);
+  campoData.addEventListener('focus', () => carregarDatas(), { once: true });
+
   // ---- 1. pedido de orçamento ----
   const form = $('#formOrc'); const erroOrc = $('#erroOrc'); const btnEnviar = $('#btnEnviar');
   let pedido = null; let escolhido = null;
@@ -57,6 +122,7 @@
     marca(f.whatsapp, dig.length === 0 || dig.length >= 8);
     marca(f.email, /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(f.email.value.trim()));
     if (primeiro) { primeiro.focus(); return t('f.e_campos'); }
+    if (dataOcupada(f.data.value)) { f.data.focus(); abrirCal(true); return t('f.e_data'); }
     if (!f.consentimento.checked) { f.consentimento.focus(); return t('f.e_lgpd'); }
     return '';
   }
@@ -111,7 +177,15 @@
     mostrarErro(erroAgenda, ''); btnAgendar.disabled = true; btnAgendar.textContent = t('f.enviando');
     try {
       const r = await api('/api/publico/agenda', { id: pedido.id, token: pedido.token, inicio: escolhido.inicio, idioma: LANG });
-      $('#horarioEscolhido').textContent = r.rotulo || escolhido.rotulo;
+      const quando = r.rotulo || escolhido.rotulo;
+      if (r.confirmada) {
+        $('#agTit').textContent = t('f.mt_tit');
+        $('#agTxt').innerHTML = t('f.mt_txt', { quando: quando.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])) });
+        if (r.meet && /^https:\/\/meet\.google\.com\//.test(r.meet)) { const a = $('#linkMeet'); a.href = r.meet; $('#linkMeetTxt').textContent = t('f.mt_link'); a.hidden = false; }
+      } else {
+        $('#agTit').textContent = t('f.ag_tit');
+        $('#agTxt').innerHTML = t('f.ag_txt'); $('#horarioEscolhido').textContent = quando;
+      }
       $('#etapaEnviado').hidden = true; $('#etapaAgendado').hidden = false;
       $('#painel').scrollIntoView({ behavior: 'smooth', block: 'start' });
     } catch (err) {
@@ -122,7 +196,7 @@
 
   // ---- 3. recomeçar ----
   $('#btnRecomecar').addEventListener('click', () => {
-    form.reset(); sel.value = 'essencial'; pedido = null;
+    form.reset(); sel.value = 'essencial'; pedido = null; calStatus.hidden = true; abrirCal(false); $('#linkMeet').hidden = true;
     $('#etapaAgendado').hidden = true; $('#etapaEnviado').hidden = true; form.hidden = false;
     form.elements.nome.focus();
   });

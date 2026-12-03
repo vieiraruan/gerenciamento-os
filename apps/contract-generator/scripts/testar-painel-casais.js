@@ -154,6 +154,14 @@ async function servidor() {
     assert.strictEqual((await pedir('GET', '/api/casais', { cookie: CASAL })).status, 403);
     assert.strictEqual((await pedir('GET', '/api/casais/painel?arquivo=ana-e-bia.txt', { cookie: EQUIPE })).status, 403);
     assert.strictEqual((await pedir('GET', '/api/avisos', { cookie: CASAL })).status, 403);
+    // agenda: equipe vê o mês; só admin bloqueia; casal não vê; site vê só as datas
+    r = await pedir('GET', '/api/agenda?mes=2027-01', { cookie: EQUIPE }); assert.strictEqual(r.status, 200, JSON.stringify(r.j));
+    assert.strictEqual((await pedir('GET', '/agenda', { cookie: EQUIPE })).status, 200);
+    assert.strictEqual((await pedir('POST', '/api/agenda/bloqueio', { cookie: EQUIPE, corpo: { data: '2027-01-20', motivo: 'equipe tentando' } })).status, 403);
+    assert.strictEqual((await pedir('GET', '/api/agenda?mes=2027-01', { cookie: CASAL })).status, 403);
+    r = await pedir('GET', '/api/publico/datas'); assert.strictEqual(r.status, 200); assert.ok(Array.isArray(r.j.ocupadas));
+    assert.ok(!JSON.stringify(r.j).includes('Ana'), 'sem nomes no público');
+    assert.strictEqual((await pedir('POST', '/api/agenda/bloqueio', { cookie: ADMIN, corpo: { data: '2027-01-20', motivo: 'Feriado da equipe' } })).status, 200);
     assert.strictEqual((await pedir('GET', '/acompanhamento.js')).status, 200, 'script do quadro é público (tela de entrar/área do casal)');
     r = await pedir('GET', '/casais', { cookie: ADMIN }); assert.match(r.j, /acompanhamento\.js\?v=\d+/);
     ok('painel dos casais e avisos só para admin; casal e equipe barrados');

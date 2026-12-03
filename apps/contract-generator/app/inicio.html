@@ -145,12 +145,15 @@ const ICONES = {
   painel: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>',
   cronograma: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="16" rx="2"/><path d="M3 9h18M8 2.5v4M16 2.5v4"/><path d="M8 14l2 2 4-4"/></svg>',
   pedidos: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg>',
+  agenda: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/><path d="M8 15h2M14 15h2"/></svg>',
   casais: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="12" r="5"/><circle cx="15" cy="12" r="5"/></svg>',
   usuarios: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.6-3.6 3.3-5.5 6.5-5.5s5.9 1.9 6.5 5.5"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18.5 14.8c1.7.8 2.8 2.5 3 5.2"/></svg>',
 };
 const APPS = [
   { id: 'casais', nome: 'Casais', icone: 'casais', status: 'ativo', link: '/casais', so: 'admin',
     desc: 'Painel de cada casal: contrato, fornecedores, quadro das atividades, burndown e alertas de atividades ou pagamentos atrasados.' },
+  { id: 'agenda', nome: 'Agenda', icone: 'agenda', status: 'ativo', link: '/agenda',
+    desc: 'Calendário com os casamentos, as reuniões marcadas pelo site e a agenda Google da Tayná. Datas bloqueadas aparecem como reservadas no site.' },
   { id: 'contratos', nome: 'Gerador de Contratos', icone: 'contrato', status: 'ativo', link: '/contratos',
     desc: 'Contrato e ordem de serviço com numeração AS/CE, pasta do casal e planilha de assessoria no Drive.' },
   { id: 'checklist', nome: 'Gerador de Checklist', icone: 'checklist', status: 'ativo', link: '/checklist',
@@ -162,13 +165,13 @@ const APPS = [
   { id: 'imagens', nome: 'Imagens compartilhadas', icone: 'imagens', status: 'ativo', link: '/imagens',
     desc: 'Fotos e arquivos da equipe na pasta IMAGENS COMPARTILHADAS do Drive: ver, baixar e enviar. Só equipe e admin.' },
   { id: 'pedidos', nome: 'Pedidos do site', icone: 'pedidos', status: 'ativo', link: '/pedidos', so: 'admin',
-    desc: 'Pedidos de orçamento de taynaalvesassessoria.com.br: orçamento prévio por e-mail, conversas pedidas com a Tayná e Google Agenda.' },
+    desc: 'Pedidos de orçamento de taynaalvesassessoria.com.br: orçamento prévio por e-mail e reuniões de alinhamento inicial (marcadas na agenda Google, com Meet).' },
   { id: 'usuarios', nome: 'Usuários', icone: 'usuarios', status: 'ativo', link: '/usuarios', so: 'admin',
     desc: 'Quem pode entrar no Lotus online com a conta Google: admin, equipe ou casal (só o próprio evento).' },
 ];
 // perfil de quem está usando (no computador: admin, sem login)
 let EU = { login: false, papel: 'admin' };
-const APPS_EQUIPE = ['checklist', 'cronograma', 'imagens'];
+const APPS_EQUIPE = ['agenda', 'checklist', 'cronograma', 'imagens'];
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const MESES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];

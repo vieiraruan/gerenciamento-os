@@ -227,7 +227,7 @@ function conferirIdToken(idToken, { clientId, nonce, agora = Math.floor(Date.now
 // ---------------------------------------------------------------------------
 const PUBLICO = [/^GET \/(entrar|sair|privacidade)$/, /^GET \/auth\/google(\/retorno)?$/, /^POST \/sair$/, /^GET \/marca\/(logo|icone)\.png$/, /^GET \/(movel\.(css|js)|campos\.js|acompanhamento\.js|motivo\.js|idioma\.js|local\.js)$/, /^GET \/saude$/,
   // formulário do site (taynaalvesassessoria.com.br): pedido de orçamento e de horário com a Tayná
-  /^GET \/api\/publico\/(servicos|horarios)$/, /^POST \/api\/publico\/(orcamento|agenda)$/];
+  /^GET \/api\/publico\/(servicos|horarios|datas)$/, /^POST \/api\/publico\/(orcamento|agenda)$/];
 const EQUIPE = [
   /^GET \/(inicio)?$/, /^GET \/checklist$/, /^GET \/api\/eu$/,
   /^GET \/api\/contratos$/, /^GET \/api\/sincronizacao$/,
@@ -235,6 +235,8 @@ const EQUIPE = [
   /^GET \/cronograma$/, /^GET \/api\/cronograma(\/casal)?$/, /^POST \/api\/cronograma\/tarefa$/,
   // imagens compartilhadas: equipe vê, baixa, envia e cria pastas (apagar: só admin)
   /^GET \/imagens$/, /^GET \/api\/imagens(\/arquivo)?$/, /^POST \/api\/imagens\/(enviar|pasta)$/,
+  // agenda (casamentos, reuniões, bloqueios, agenda Google): equipe vê; bloquear/liberar data é só admin
+  /^GET \/agenda$/, /^GET \/api\/agenda$/,
 ];
 const CASAL = [/^GET \/(inicio)?$/, /^GET \/api\/eu$/, /^GET \/meu-evento$/, /^GET \/api\/meu-evento$/,
   /^POST \/api\/meu-evento\/(tarefa|tarefa-propria|pagamento)$/];
