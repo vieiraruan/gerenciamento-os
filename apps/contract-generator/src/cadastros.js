@@ -30,7 +30,7 @@ function listarClientes(dir) {
 function buscarCliente(referencia, dir) {
   const clientes = listarClientes(dir);
   const digitos = soDigitos(referencia);
-  const ref = normalizar(referencia);
+  const ref = normalizar(String(referencia).replace(/\.txt$/i, ''));
 
   const encontrados = clientes.filter(({ arquivo, dados }) =>
     (digitos.length >= 11 && soDigitos(dados.cpf_cnpj || dados.cpf) === digitos) ||

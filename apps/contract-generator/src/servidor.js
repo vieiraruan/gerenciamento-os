@@ -19,7 +19,7 @@ const { spawn } = require('child_process');
 const { parseTxt, parseData } = require('./parser');
 const { enriquecer } = require('./calculos');
 const { montarContrato } = require('./contrato');
-const { gerarContrato, criarPlanilhaDoContrato } = require('./index');
+const { gerarContrato, criarPlanilhaDoContrato, contratoPdfAtual } = require('./index');
 
 const { resolverPastas, prepararPastas, acharPastaCasal } = require('./pastas');
 const { listarVertentes, montarChecklist, gravarChecklist, CONCLUIDO } = require('./checklist');
@@ -596,6 +596,74 @@ function tarefaPropria(pedidoArquivo, corpo, usuario) {
 }
 
 // ---------------------------------------------------------------------------
+// Documentos do contrato do casal (painel Casais › Contrato, só admin): os arquivos da pasta
+// "001. Tayná Alves Assessoria" (e contratos soltos na pasta do casal), baixados sempre em PDF.
+// ---------------------------------------------------------------------------
+const EXT_DOC = /\.(pdf|docx?|odt|rtf)$/i;
+function pastasDoContrato(pedidoArquivo) {
+  const { arquivo, campos } = contratoDe(pedidoArquivo);
+  const { pasta, existe } = acharPastaCasal(DIR_GERADOS, campos.numero_os, campos.evento_nomes);
+  if (!existe) return { arquivo, campos, pasta, lugares: [] };
+  const lugares = fs.readdirSync(pasta, { withFileTypes: true })
+    .filter((d) => d.isDirectory() && /^0*01\b|^001[\s.\-]/.test(d.name)).map((d) => path.join(pasta, d.name));
+  return { arquivo, campos, pasta, lugares: [...lugares, pasta] };
+}
+function documentosDoCasal(pedidoArquivo) {
+  const { campos, pasta, lugares } = pastasDoContrato(pedidoArquivo);
+  const docs = [];
+  for (const dir of lugares) {
+    const naRaiz = dir === pasta;
+    for (const d of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (!d.isFile() || !EXT_DOC.test(d.name) || d.name.startsWith('~$') || d.name.startsWith('.')) continue;
+      // na raiz da pasta do casal, só o que parece contrato com a assessoria (lá ficam também planilhas e afins)
+      if (naRaiz && !/^(CT|OS)-|contrat/i.test(d.name)) continue;
+      const st = fs.statSync(path.join(dir, d.name));
+      const n = d.name.toUpperCase();
+      const tipo = /^OS-|ORDEM[-_ ]SERVI/.test(n) ? 'Ordem de serviço' : /^CT-|CONTRAT/.test(n) ? 'Contrato' : /RECIBO/.test(n) ? 'Recibo' : /COMPROVANTE/.test(n) ? 'Comprovante' : 'Documento';
+      docs.push({ nome: d.name, caminho: path.relative(pasta, path.join(dir, d.name)), tipo, assinado: /ASSINAD/.test(n),
+        pdf: /\.pdf$/i.test(d.name), tamanho: st.size, data: st.mtime.toISOString() });
+    }
+  }
+  const peso = (x) => (x.tipo === 'Contrato' ? 0 : x.tipo === 'Ordem de serviço' ? 2 : 3) - (x.assinado ? 1 : 0);
+  docs.sort((a, b) => peso(a) - peso(b) || b.data.localeCompare(a.data));
+  // contrato em Word com o PDF de mesmo nome ao lado: mostra só o PDF
+  const pdfs = new Set(docs.filter((x) => x.pdf).map((x) => x.caminho.replace(/\.pdf$/i, '').toLowerCase()));
+  return { numero_os: campos.numero_os || '', pasta_existe: lugares.length > 0, pasta: path.basename(pasta),
+    documentos: docs.filter((x) => x.pdf || !pdfs.has(x.caminho.replace(EXT_DOC, '').toLowerCase())).slice(0, 40) };
+}
+/** Conteúdo em PDF de um documento da pasta do contrato (Word é convertido; cache por data do arquivo). */
+function pdfDoDocumento(pedidoArquivo, caminho) {
+  const { pasta, lugares } = pastasDoContrato(pedidoArquivo);
+  const alvo = path.resolve(pasta, String(caminho || ''));
+  if (!lugares.length || !lugares.some((l) => path.dirname(alvo) === path.resolve(l)) || !EXT_DOC.test(alvo) || !fs.existsSync(alvo)) {
+    throw new Error('Documento não encontrado na pasta do casal.');
+  }
+  const nome = path.basename(alvo).replace(EXT_DOC, '.pdf');
+  if (/\.pdf$/i.test(alvo)) return { nome, conteudo: fs.readFileSync(alvo) };
+  const st = fs.statSync(alvo);
+  const cache = path.join(require('os').tmpdir(), 'lotus-pdf-contratos');
+  const chave = crypto.createHash('sha1').update(`${alvo}|${st.size}|${st.mtimeMs}`).digest('hex').slice(0, 20);
+  const pronto = path.join(cache, `${chave}.pdf`);
+  if (!fs.existsSync(pronto)) {
+    const tmp = fs.mkdtempSync(path.join(require('os').tmpdir(), 'lotus-conv-'));
+    try {
+      const copia = path.join(tmp, `${chave}${path.extname(alvo).toLowerCase()}`);
+      fs.copyFileSync(alvo, copia);
+      const pdf = copia.replace(/\.[^.]+$/, '.pdf');
+      for (const bin of ['soffice', ...(process.platform === 'win32' ? ['C:\\Program Files\\LibreOffice\\program\\soffice.exe'] : [])]) {
+        try { require('child_process').execFileSync(bin, ['--headless', '--convert-to', 'pdf', '--outdir', tmp, copia], { stdio: 'ignore', timeout: 120000 }); } catch { /* tenta o próximo */ }
+        if (fs.existsSync(pdf)) break;
+      }
+      if (!fs.existsSync(pdf)) throw new Error('Não consegui converter este documento para PDF.');
+      fs.mkdirSync(cache, { recursive: true });
+      fs.copyFileSync(pdf, pronto);
+    } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+  }
+  return { nome, conteudo: fs.readFileSync(pronto) };
+}
+const disposicao = (nome) => `attachment; filename="${nome.normalize('NFD').replace(/[^\x20-\x7e]/g, '').replace(/["\\]/g, '')}"; filename*=UTF-8''${encodeURIComponent(nome)}`;
+
+// ---------------------------------------------------------------------------
 // Dados do casal (painel Casais, só admin): nomes, data, horário, local, convidados e contratante.
 // Grava no contrato (.txt) e no cadastro do cliente; o documento assinado não muda.
 // ---------------------------------------------------------------------------
@@ -987,6 +1055,7 @@ const rotas = {
     return { hoje, casais: lista.sort((a, b) => (a.data || '9').localeCompare(b.data || '9')) };
   },
   'GET /api/casais/dados': (q) => dadosDoCasal(q.get('arquivo')),
+  'GET /api/casais/documentos': (q) => documentosDoCasal(q.get('arquivo')),
   'POST /api/casais/dados': (q, corpo) => {
     const r = salvarDadosCasal(corpo.arquivo, corpo);
     const { carregarFin } = contratosComFinanceiro();
@@ -1490,6 +1559,17 @@ async function atender(req, res, url) {
       const conteudo = await lerBinario(req, 15 * 1024 * 1024);
       const nomeArq = decodeURIComponent(String(req.headers['x-nome-arquivo'] || ''));
       return responder(res, 200, await pagamentoDoCasal(req.usuario, url.searchParams, { nome: nomeArq, conteudo }));
+    }
+    // contrato do casal em PDF: um documento da pasta (Word convertido) ou, sem documento, gerado com os dados atuais
+    if (req.method === 'GET' && (url.pathname === '/api/casais/documento' || url.pathname === '/api/casais/contrato-pdf')) {
+      const arq = url.searchParams.get('arquivo');
+      let r;
+      try {
+        if (url.pathname === '/api/casais/documento') r = pdfDoDocumento(arq, url.searchParams.get('caminho'));
+        else { const { arquivo } = contratoDe(arq); r = await contratoPdfAtual(path.join(DADOS, arquivo), { clientes: DIR_CLIENTES, empresa: ARQ_EMPRESA }); }
+      } catch (e) { return responder(res, 400, { erro: e.message }); }
+      res.writeHead(200, { 'Content-Type': 'application/pdf', 'Content-Length': r.conteudo.length, 'Content-Disposition': disposicao(r.nome), 'Cache-Control': 'private, no-store' });
+      return res.end(r.conteudo);
     }
     if (req.method === 'GET' && url.pathname === '/api/pedidos/pdf') {
       const p = pedidos.carregar(DADOS, url.searchParams.get('id'));

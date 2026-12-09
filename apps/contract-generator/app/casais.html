@@ -100,6 +100,15 @@
   dialog.ed [hidden] { display: none !important; }
   .aviso-ok { background: #fff4dc; color: #6b4600; border-radius: 10px; padding: 10px 14px; margin: 0 0 12px; font-size: 13.5px; }
   @media (max-width: 560px) { dialog.ed form { grid-template-columns: 1fr; padding: 18px 16px; } }
+  .dois > * { min-width: 0; }
+  .sub-docs { font-size: 13px; text-transform: uppercase; letter-spacing: .4px; color: var(--suave); margin: 18px 0 8px; font-weight: 700; }
+  ul.docs { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+  ul.docs li { display: flex; align-items: center; gap: 10px; border: 1px solid var(--borda); border-radius: 10px; padding: 8px 10px; }
+  .d-ic { flex: none; width: 38px; height: 38px; border-radius: 8px; background: #f6e9e3; color: var(--marca); font-size: 11px; font-weight: 800; display: grid; place-items: center; }
+  .d-tx { flex: 1; min-width: 0; display: grid; }
+  .d-tx .s { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .lk-btn { border: 0; background: none; padding: 0; font: inherit; color: var(--marca); font-weight: 600; text-decoration: underline; cursor: pointer; }
+  .lk-btn:disabled { opacity: .6; cursor: wait; }
 </style>
 <link rel="stylesheet" href="/movel.css"><script src="/movel.js" defer></script>
 <script src="/acompanhamento.js"></script>
@@ -307,20 +316,59 @@ function abaForn(el) {
 function abaContrato(el) {
   const ct = P.contrato, r = P.recebimento, ev = P.evento;
   const linha = (rot, v) => (v ? `<dt>${rot}</dt><dd>${v}</dd>` : '');
-  el.innerHTML = `<div class="dois"><div class="card"><h2 style="display:flex;justify-content:space-between;align-items:center;gap:8px">Contrato <button type="button" class="btn" data-editar-dados style="min-height:34px;padding:5px 11px;font-size:13px">✎ Editar dados</button></h2><dl class="dados">
+  el.innerHTML = `<div class="dois"><div class="card"><h2 style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">Contrato <span style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn" data-baixar-contrato style="min-height:34px;padding:5px 11px;font-size:13px">⬇ Baixar contrato (PDF)</button><button type="button" class="btn" data-editar-dados style="min-height:34px;padding:5px 11px;font-size:13px">✎ Editar dados</button></span></h2>
+      <p class="msg-pdf s" id="msgPdf" role="status" aria-live="polite" hidden></p><dl class="dados">
       ${linha('Número', esc(ct.numero_os))}${linha('Linha', esc(ct.linha))}${linha('Serviços', esc(ct.servicos.join(' + ')))}
       ${linha('Contratante', esc(ct.cliente))}${linha('E-mail', ct.email ? `<a class="lk" href="mailto:${esc(ct.email)}">${esc(ct.email)}</a>` : '')}
       ${linha('Telefone', esc(ct.telefone))}${linha('Assinatura', esc(ct.assinatura))}
       ${linha('Casamento', esc(ev.data_extenso || ev.data || ev.periodo))}${linha('Horário', esc(ev.horario))}${linha('Local', esc(ct.local || ev.local))}
       ${linha('Convidados', esc(ct.convidados))}${linha('Destination', ct.destination ? 'sim' : 'não')}
       ${linha('Área do casal', ct.acesso_casal ? '<span class="badge b-ok">pronta</span> <span class="s">e-mail do contrato + CPF no 1º acesso</span>' : '<span class="badge b-atr">falta e-mail ou CPF</span> <span class="s">preencha em ✎ Editar dados</span>')}
-    </dl></div>
+    </dl>
+    <h3 class="sub-docs">Documentos na pasta do casal</h3><div id="docsContrato"><p class="s">Procurando na pasta do Drive…</p></div></div>
     <div class="card"><h2>Recebimentos da assessoria</h2>${r && r.total ? `
       <div class="s" style="margin:-6px 0 10px">${moeda(r.recebido)} de ${moeda(r.total)} · <b>${esc(r.status)}</b></div>
       <table><thead><tr><th>Etapa</th><th>Vencimento</th><th class="n">Valor</th><th>Situação</th></tr></thead><tbody>
       ${r.etapas.map((e) => `<tr><td>${esc(e.descricao)}</td><td>${dBr(e.vencimento) || '—'}</td><td class="n">${moeda(e.valor)}</td><td>${e.quitada ? '<span class="badge b-ok">paga</span>' : e.atrasada ? '<span class="badge b-atr">atrasada</span>' : e.pago ? `<span class="badge b-av">${moeda(e.pago)} pago</span>` : '<span class="badge b-p">a receber</span>'}</td></tr>`).join('')}
       </tbody></table>` : '<p class="s" style="margin:0">Valor do contrato não informado.</p>'}</div></div>`;
+  carregarDocs();
 }
+
+// ---------------- documentos do contrato (sempre baixados em PDF) ----------------
+let DOCS = null;
+const tamanho = (b) => (b > 1048576 ? `${(b / 1048576).toFixed(1).replace('.', ',')} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
+async function carregarDocs() {
+  const alvo = document.getElementById('docsContrato'); if (!alvo) return;
+  const arquivo = P.arquivo;
+  try { DOCS = { ...(await api(`/api/casais/documentos?arquivo=${encodeURIComponent(arquivo)}`)), arquivo }; } catch (e) { alvo.innerHTML = `<p class="s">${esc(e.message)}</p>`; return; }
+  if (P.arquivo !== arquivo || !document.getElementById('docsContrato')) return;
+  const gerar = `<button type="button" class="lk-btn" data-gerar-pdf>gerar um PDF com os dados atuais do Lotus</button>`;
+  alvo.innerHTML = DOCS.documentos.length
+    ? `<ul class="docs">${DOCS.documentos.map((d, i) => `<li><span class="d-ic" aria-hidden="true">${d.pdf ? 'PDF' : 'DOC'}</span>
+        <span class="d-tx"><b>${esc(d.tipo)}${d.assinado ? ' · assinado' : ''}</b><span class="s" title="${esc(d.caminho)}">${esc(d.nome)}</span><span class="s">${dBr(d.data.slice(0, 10))} · ${tamanho(d.tamanho)}${d.pdf ? '' : ' · convertido para PDF ao baixar'}</span></span>
+        <button type="button" class="btn" data-baixar-doc="${i}" style="min-height:36px;padding:5px 11px;font-size:13px">⬇ PDF</button></li>`).join('')}</ul>
+        <p class="s" style="margin:8px 0 0">Ou ${gerar}.</p>`
+    : `<p class="s" style="margin:0 0 8px">${DOCS.pasta_existe ? 'Nenhum contrato na pasta do casal no Drive.' : 'A pasta do casal não foi encontrada no Drive.'} Dá para ${gerar} (sem assinatura; o número continua ${esc(DOCS.numero_os || '—')}).</p>`;
+}
+function salvarBlob(blob, nome) {
+  const url = URL.createObjectURL(blob); const a = document.createElement('a');
+  a.href = url; a.download = nome; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+async function baixarPdf(endereco, botao) {
+  const msg = document.getElementById('msgPdf'); const txt = botao.textContent;
+  botao.disabled = true; botao.textContent = 'Preparando PDF…'; if (msg) msg.hidden = true;
+  try {
+    const r = await fetch(endereco);
+    if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(j.erro || 'Não consegui baixar o PDF.'); }
+    const cd = r.headers.get('Content-Disposition') || '';
+    const nome = decodeURIComponent((/filename\*=UTF-8''([^;]+)/.exec(cd) || [])[1] || '') || `contrato-${P.contrato.numero_os || 'casal'}.pdf`;
+    salvarBlob(await r.blob(), nome);
+  } catch (e) { if (msg) { msg.textContent = e.message; msg.hidden = false; msg.style.color = 'var(--erro)'; } }
+  finally { botao.disabled = false; botao.textContent = txt; }
+}
+const urlDoc = (d) => `/api/casais/documento?arquivo=${encodeURIComponent(P.arquivo)}&caminho=${encodeURIComponent(d.caminho)}`;
+const urlGerado = () => `/api/casais/contrato-pdf?arquivo=${encodeURIComponent(P.arquivo)}`;
 
 
 // ---------------- editar dados do casal ----------------
@@ -370,6 +418,17 @@ formD.addEventListener('submit', async (e) => {
 
 conteudo.addEventListener('click', (e) => {
   if (e.target.closest('[data-editar-dados]')) { abrirDados().catch((err) => alert(err.message)); return; }
+  const bd = e.target.closest('[data-baixar-doc]'); if (bd && DOCS && DOCS.arquivo === P.arquivo) { baixarPdf(urlDoc(DOCS.documentos[Number(bd.dataset.baixarDoc)]), bd); return; }
+  const gp = e.target.closest('[data-gerar-pdf]'); if (gp) { baixarPdf(urlGerado(), gp); return; }
+  const bc = e.target.closest('[data-baixar-contrato]');
+  if (bc) {
+    (async () => {
+      if (!DOCS || DOCS.arquivo !== P.arquivo) { try { DOCS = { ...(await api(`/api/casais/documentos?arquivo=${encodeURIComponent(P.arquivo)}`)), arquivo: P.arquivo }; } catch { DOCS = { documentos: [], arquivo: P.arquivo }; } }
+      const principal = DOCS.documentos.find((d) => d.tipo === 'Contrato');
+      baixarPdf(principal ? urlDoc(principal) : urlGerado(), bc);
+    })();
+    return;
+  }
   const f = e.target.closest('[data-f]');
   if (f) { const g = f.dataset.f; F[g] = g === 'alertas' ? !F.alertas : f.dataset.v; lista(); return; }
   const a = e.target.closest('[data-aba]'); if (a) { aba = a.dataset.aba; desenharPainel(); return; }

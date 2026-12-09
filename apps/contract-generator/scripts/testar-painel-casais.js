@@ -88,6 +88,14 @@ fs.writeFileSync(path.join(dados, 'usuarios.json'), JSON.stringify({ usuarios: [
   { email: 'casal@exemplo.com', nome: 'Ana', papel: 'casal', casal: 'ana-e-bia.txt', versao: 1 },
   { email: 'equipe@exemplo.com', nome: 'Equipe', papel: 'equipe', versao: 1 },
 ] }));
+fs.writeFileSync(path.join(dados, 'empresa.json'), JSON.stringify({ razao_social: 'Tayná Alves Assessoria e Produção LTDA', nome_fantasia: 'Tayná Alves Assessoria', cnpj: '00.000.000/0001-00', email: 'tayna@exemplo.com' }));
+// pasta do casal no "Drive": contrato assinado (PDF) e contrato em Word
+const pastaAna = path.join(tmp, 'saida', 'ASSESSORIA', '(AS-0999) ASSESSORIA ANA E BIA', '001. Tayná Alves Assessoria');
+fs.mkdirSync(pastaAna, { recursive: true });
+const PDF_ASSINADO = Buffer.from('%PDF-1.4\n% contrato assinado de teste\n%%EOF\n');
+fs.writeFileSync(path.join(pastaAna, 'CONTRATO ASSINADO - ANA E BIA.pdf'), PDF_ASSINADO);
+fs.copyFileSync(path.join(__dirname, '..', 'templates', 'ordem_servico.docx'), path.join(pastaAna, 'CT-AS-0999-010120271200ANA-BIA_CONTRATO-TAYNA-ALVES-ASSESSORIA.docx'));
+fs.writeFileSync(path.join(path.dirname(pastaAna), 'PLANILHA DE ASSESSORIA Ana & Bia.xlsx'), 'x');
 const SEGREDO = 'y'.repeat(40); const PORTA = 3397;
 const env = { ...process.env, LOTUS_LOGIN: '1', LOTUS_URL: `http://localhost:${PORTA}`, GOOGLE_CLIENT_ID: 'c', GOOGLE_CLIENT_SECRET: 's',
   LOTUS_SESSAO_SEGREDO: SEGREDO, LOTUS_ADMINS: 'tayna@exemplo.com', CONTRATOS_DADOS: dados, CONTRATOS_SAIDA: path.join(tmp, 'saida'),
@@ -103,6 +111,14 @@ function pedir(metodo, caminho, { cookie, corpo, binario } = {}) {
       let s = ''; x.on('data', (c) => { s += c; }); x.on('end', () => { try { res({ status: x.statusCode, j: JSON.parse(s) }); } catch { res({ status: x.statusCode, j: s }); } });
     });
     r.on('error', rej); r.end(envio);
+  });
+}
+
+function baixar(caminho, cookie) {
+  return new Promise((res, rej) => {
+    http.get({ host: '127.0.0.1', port: PORTA, path: caminho, headers: { Cookie: cookie || '' } }, (x) => {
+      const partes = []; x.on('data', (c) => partes.push(c)); x.on('end', () => res({ status: x.statusCode, h: x.headers, b: Buffer.concat(partes) }));
+    }).on('error', rej);
   });
 }
 
@@ -204,6 +220,30 @@ async function servidor() {
     assert.strictEqual(r.status, 200, JSON.stringify(r.j)); assert.strictEqual(r.j.painel.contrato.acesso_casal, true, 'com e-mail e CPF a área do casal fica pronta');
     assert.strictEqual(r.j.painel.evento.periodo, 'final de 2027');
     ok('editar dados do casal: nomes, data, horário, local e contratante; valida, pede motivo, registra; cria cadastro que faltava; só admin');
+
+    // contrato em PDF: documentos da pasta do casal (Word convertido) e PDF gerado com os dados atuais
+    const docs = (await pedir('GET', '/api/casais/documentos?arquivo=ana-e-bia.txt', { cookie: ADMIN })).j;
+    assert.deepStrictEqual(docs.documentos.map((d) => [d.tipo, d.assinado, d.pdf]), [['Contrato', true, true], ['Contrato', false, false]], JSON.stringify(docs));
+    assert.ok(!docs.documentos.some((d) => /PLANILHA/.test(d.nome)), 'planilha não entra na lista');
+    let b = await baixar(`/api/casais/documento?arquivo=ana-e-bia.txt&caminho=${encodeURIComponent(docs.documentos[0].caminho)}`, ADMIN);
+    assert.strictEqual(b.status, 200); assert.ok(b.b.equals(PDF_ASSINADO)); assert.match(b.h['content-disposition'], /attachment; filename="CONTRATO ASSINADO - ANA E BIA\.pdf"/);
+    b = await baixar(`/api/casais/documento?arquivo=ana-e-bia.txt&caminho=${encodeURIComponent(docs.documentos[1].caminho)}`, ADMIN);
+    assert.strictEqual(b.status, 200, b.b.toString().slice(0, 200)); assert.strictEqual(b.b.subarray(0, 5).toString(), '%PDF-', 'Word convertido para PDF');
+    assert.match(b.h['content-disposition'], /CT-AS-0999-.*\.pdf"/);
+    b = await baixar(`/api/casais/documento?arquivo=ana-e-bia.txt&caminho=${encodeURIComponent('../../../../dados/ana-e-bia.txt')}`, ADMIN);
+    assert.strictEqual(b.status, 400, 'nada fora da pasta do contrato');
+    b = await baixar('/api/casais/contrato-pdf?arquivo=ana-e-bia.txt', ADMIN);
+    assert.strictEqual(b.status, 200, b.b.toString().slice(0, 300)); assert.strictEqual(b.b.subarray(0, 5).toString(), '%PDF-', 'PDF gerado com os dados atuais');
+    assert.match(b.h['content-disposition'], /CT-AS-0999-\d{12}ANA-BEATRIZ_CONTRATO/);
+    assert.ok(!fs.existsSync(path.join(tmp, 'saida', 'ASSESSORIA', '(AS-0999) ASSESSORIA ANA E BEATRIZ')), 'gerar o PDF não cria pasta nem mexe no Drive');
+    const semPasta = (await pedir('GET', '/api/casais/documentos?arquivo=caio-e-davi.txt', { cookie: ADMIN })).j;
+    assert.strictEqual(semPasta.pasta_existe, false); assert.deepStrictEqual(semPasta.documentos, []);
+    for (const ck of [EQUIPE, CASAL]) {
+      assert.strictEqual((await pedir('GET', '/api/casais/documentos?arquivo=ana-e-bia.txt', { cookie: ck })).status, 403);
+      assert.strictEqual((await baixar(`/api/casais/documento?arquivo=ana-e-bia.txt&caminho=${encodeURIComponent(docs.documentos[0].caminho)}`, ck)).status, 403);
+      assert.strictEqual((await baixar('/api/casais/contrato-pdf?arquivo=ana-e-bia.txt', ck)).status, 403);
+    }
+    ok('contrato em PDF: lista a pasta do casal, baixa o assinado, converte o Word, gera com os dados atuais; só admin');
 
     // avisos pela tela
     r = await pedir('POST', '/api/avisos/teste', { cookie: ADMIN, corpo: {} }); assert.strictEqual(r.status, 400); assert.match(r.j.erro, /Ative/);

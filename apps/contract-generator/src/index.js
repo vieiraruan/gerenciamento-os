@@ -251,4 +251,33 @@ async function criarPlanilhaDoContrato(arquivoTxt, opcoes = {}) {
   return { pastaCasal, ...(await criarPlanilha(pastaCasal, { brutos, dados, empresa })) };
 }
 
-module.exports = { gerarContrato, prepararPastas, criarPlanilhaDoContrato };
+/**
+ * PDF do contrato com os dados atuais do .txt (já numerado), numa pasta temporária: não reserva número,
+ * não cria pasta no Drive nem mexe na planilha. Serve para baixar uma cópia quando a pasta do casal não tem o contrato.
+ */
+async function contratoPdfAtual(arquivoTxt, opcoes = {}) {
+  const p = resolverPastas();
+  const clientes = opcoes.clientes || process.env.CONTRATOS_CLIENTES || p.clientes;
+  const modelos = carregarJson(path.join(DIR_TEMPLATES, 'modelos.json'), {});
+  const catalogo = carregarJson(path.join(DIR_TEMPLATES, 'servicos.json'), {});
+  const empresa = carregarJson(opcoes.empresa || p.empresa, {});
+  if (!empresa.razao_social) throw new Error('Dados da empresa não encontrados.');
+  const brutos = aplicarCliente(parseTxt(fs.readFileSync(arquivoTxt, 'utf8')), clientes);
+  if (!brutos.numero_os) throw new Error('Este contrato ainda não tem número: gere o contrato primeiro em Contratos.');
+  const modelo = modelos[brutos.modelo || 'casamento'];
+  if (!modelo) throw new Error(`Modelo "${brutos.modelo}" não encontrado.`);
+  const faltando = (modelo.obrigatorios || []).filter((c) => !brutos[c]);
+  if (faltando.length) throw new Error(`Faltam dados no contrato para gerar o PDF: ${faltando.join(', ')}. Complete em Contratos.`);
+  const contrato = montarContrato(brutos, catalogo);
+  const dados = enriquecer({ ...brutos, ...contrato }, empresa);
+  const tmp = fs.mkdtempSync(path.join(require('os').tmpdir(), 'lotus-ct-'));
+  const nome = nomeDocumento('CT', brutos.numero_os, brutos.evento_nomes, new Date());
+  const docx = renderizar(modelo.arquivo, dados, path.join(tmp, `${nome}.docx`));
+  const pdf = converterPdf(docx, tmp);
+  if (!pdf) { fs.rmSync(tmp, { recursive: true, force: true }); throw new Error('Não consegui converter para PDF (LibreOffice ausente).'); }
+  const conteudo = fs.readFileSync(pdf);
+  fs.rmSync(tmp, { recursive: true, force: true });
+  return { nome: `${nome}.pdf`, conteudo };
+}
+
+module.exports = { gerarContrato, prepararPastas, criarPlanilhaDoContrato, contratoPdfAtual, converterPdf };
