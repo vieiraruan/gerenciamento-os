@@ -101,10 +101,12 @@ function contratoDe(nome) {
   const arq = path.join(DADOS, arquivo);
   if (!fs.existsSync(arq)) throw new Error('Contrato não encontrado.');
   const campos = lerTxt(arq);
-  let cliente = {};
-  const arqCli = campos.cliente && path.join(DIR_CLIENTES, nomeArquivo(campos.cliente));
-  if (arqCli && fs.existsSync(arqCli)) cliente = lerTxt(arqCli);
-  return { arquivo, campos, cliente };
+  const cadastro = (ref) => {
+    const arqCli = ref && path.join(DIR_CLIENTES, nomeArquivo(ref));
+    return arqCli && fs.existsSync(arqCli) ? lerTxt(arqCli) : {};
+  };
+  // cliente: contratante principal; cliente2: segundo contratante (contrato em nome dos dois)
+  return { arquivo, campos, cliente: cadastro(campos.cliente), cliente2: cadastro(campos.cliente2) };
 }
 
 function listarTxt(dir) {
@@ -122,11 +124,12 @@ function abrirNoSistema(alvo) {
 // ---------------------------------------------------------------------------
 // Regras (prévia sem reservar número)
 // ---------------------------------------------------------------------------
-function previa(campos, cliente) {
+function previa(campos, cliente, cliente2) {
   const catalogo = lerJson(path.join(RAIZ, 'templates', 'servicos.json'), {});
   const empresa = lerJson(ARQ_EMPRESA, {});
   const doCliente = {};
   for (const [k, v] of Object.entries(cliente || {})) doCliente[`contratante_${k === 'cpf_cnpj' ? 'cpf' : k}`] = v;
+  for (const [k, v] of Object.entries(cliente2 || {})) doCliente[`contratante2_${k === 'cpf_cnpj' ? 'cpf' : k}`] = v;
   const brutos = { ...doCliente, ...campos };
   const c = montarContrato(brutos, catalogo);
   const d = enriquecer({ ...brutos, ...c }, empresa);
@@ -503,17 +506,26 @@ const VERSAO = versaoNoDisco();
 
 // Login (Lotus online): desligado no computador; LOTUS_LOGIN=1 no servidor
 /** Casal do contrato para o acesso com e-mail e senha (e-mail do cliente no contrato; 1º acesso com o CPF/CNPJ). */
-function dadosAcessoCasal(arquivo) {
+/** Pessoas que entram na área do casal: o contratante e, se houver, o segundo contratante (cada um com o próprio e-mail e CPF). */
+function pessoasDoCasal(arquivo) {
+  const { campos, cliente, cliente2 } = contratoDe(arquivo);
+  const pessoas = [{ cpf: cliente.cpf_cnpj || cliente.cpf || campos.cpf_cnpj || '', email: cliente.email || campos.email || '' }];
+  if (cliente2.nome || cliente2.email) pessoas.push({ cpf: cliente2.cpf_cnpj || cliente2.cpf || '', email: cliente2.email || '' });
+  return { campos, pessoas };
+}
+const mesmoEmail = (a, b) => Boolean(a) && String(a).trim().toLowerCase() === String(b || '').trim().toLowerCase();
+function dadosAcessoCasal(arquivo, email) {
   try {
-    const { campos, cliente } = contratoDe(arquivo);
-    return { arquivo: nomeArquivo(arquivo), nome: campos.evento_nomes || '', cpf: cliente.cpf_cnpj || campos.cpf_cnpj || '', email: cliente.email || campos.email || '' };
+    const { campos, pessoas } = pessoasDoCasal(arquivo);
+    const p = pessoas.find((x) => mesmoEmail(x.email, email)) || pessoas[0];
+    return { arquivo: nomeArquivo(arquivo), nome: campos.evento_nomes || '', cpf: p.cpf, email: p.email };
   } catch { return null; }
 }
 function casalPorEmail(email) {
   const alvo = String(email || '').trim().toLowerCase();
   if (!alvo) return null;
   const hoje = Date.now();
-  const achados = listarTxt(DADOS).filter((c) => c.campos.numero_os).map((c) => dadosAcessoCasal(c.arquivo))
+  const achados = listarTxt(DADOS).filter((c) => c.campos.numero_os).map((c) => dadosAcessoCasal(c.arquivo, alvo))
     .filter((d) => d && String(d.email).trim().toLowerCase() === alvo)
     .map((d) => { let quando = 0; try { quando = parseData(contratoDe(d.arquivo).campos.evento_data).getTime(); } catch { /* sem data */ } return { ...d, quando }; });
   // mais de um contrato com o mesmo e-mail: o próximo casamento (senão o mais recente)
@@ -672,15 +684,17 @@ const CAMPOS_CASAL = {
   cliente: { nome: 'Contratante', cpf_cnpj: 'CPF/CNPJ', email: 'E-mail', telefone: 'Telefone' },
 };
 function dadosDoCasal(pedidoArquivo) {
-  const { arquivo, campos, cliente } = contratoDe(pedidoArquivo);
+  const { arquivo, campos, cliente, cliente2 } = contratoDe(pedidoArquivo);
   const pega = (fonte, chaves) => Object.fromEntries(Object.keys(chaves).map((k) => [k, String(fonte[k] ?? '')]));
   const cli = pega(cliente, CAMPOS_CASAL.cliente);
   if (!cli.cpf_cnpj && cliente.cpf) cli.cpf_cnpj = String(cliente.cpf);
+  const cli2 = pega(cliente2, CAMPOS_CASAL.cliente);
+  if (!cli2.cpf_cnpj && cliente2.cpf) cli2.cpf_cnpj = String(cliente2.cpf);
   const acessos = AUTH.ativo ? AUTH.usuarios.listar().filter((u) => u.papel === 'casal' && u.casal === arquivo).map((u) => u.email) : [];
-  return { arquivo, numero_os: campos.numero_os || '', contrato: pega(campos, CAMPOS_CASAL.contrato), cliente: cli, tem_cadastro: Boolean(campos.cliente), acessos };
+  return { arquivo, numero_os: campos.numero_os || '', contrato: pega(campos, CAMPOS_CASAL.contrato), cliente: cli, cliente2: cli2, tem_cadastro: Boolean(campos.cliente), tem_cliente2: Boolean(campos.cliente2), acessos };
 }
 function salvarDadosCasal(pedidoArquivo, corpo) {
-  const { arquivo, campos, cliente } = contratoDe(pedidoArquivo);
+  const { arquivo, campos, cliente, cliente2 } = contratoDe(pedidoArquivo);
   const limpa = (v, max = 200) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
   const novoC = {}; const novoCli = {};
   for (const k of Object.keys(CAMPOS_CASAL.contrato)) if (corpo.contrato && k in corpo.contrato) novoC[k] = limpa(corpo.contrato[k], k === 'evento_local' ? 300 : 200);
@@ -702,11 +716,24 @@ function salvarDadosCasal(pedidoArquivo, corpo) {
   if (novoCli.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(novoCli.email)) throw new Error('E-mail inválido.');
   if (novoCli.email) novoCli.email = novoCli.email.toLowerCase();
   if (novoCli.cpf_cnpj && ![11, 14].includes(novoCli.cpf_cnpj.replace(/\D/g, '').length)) throw new Error('CPF/CNPJ inválido (11 ou 14 números).');
+  // segundo contratante (contrato em nome dos dois): mesmas regras; para incluir, nome e CPF
+  const novoCli2 = {};
+  for (const k of Object.keys(CAMPOS_CASAL.cliente)) if (corpo.cliente2 && k in corpo.cliente2) novoCli2[k] = limpa(corpo.cliente2[k]);
+  const cli2Atual = { ...cliente2, cpf_cnpj: cliente2.cpf_cnpj || cliente2.cpf || '' };
+  for (const k of Object.keys(novoCli2)) if (String(cli2Atual[k] ?? '') === novoCli2[k]) delete novoCli2[k];
+  if (Object.keys(novoCli2).length) {
+    const final2 = { ...cli2Atual, ...novoCli2 };
+    if (!final2.nome || !final2.cpf_cnpj) throw new Error('Para incluir o segundo contratante, informe nome e CPF.');
+    if (novoCli2.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(novoCli2.email)) throw new Error('E-mail do segundo contratante inválido.');
+    if (novoCli2.email) novoCli2.email = novoCli2.email.toLowerCase();
+    if (novoCli2.cpf_cnpj && ![11, 14].includes(novoCli2.cpf_cnpj.replace(/\D/g, '').length)) throw new Error('CPF/CNPJ do segundo contratante inválido (11 ou 14 números).');
+  }
   // o que mudou
   const antes = {}; const depois = {}; const rotulos = [];
   const cliAtual = { ...cliente, cpf_cnpj: cliente.cpf_cnpj || cliente.cpf || '' };
   for (const [k, v] of Object.entries(novoC)) if (String(campos[k] ?? '') !== v) { antes[k] = campos[k] || ''; depois[k] = v; rotulos.push(CAMPOS_CASAL.contrato[k]); }
   for (const [k, v] of Object.entries(novoCli)) if (String(cliAtual[k] ?? '') !== v) { antes[`cliente.${k}`] = cliAtual[k] || ''; depois[`cliente.${k}`] = v; rotulos.push(CAMPOS_CASAL.cliente[k]); }
+  for (const [k, v] of Object.entries(novoCli2)) { antes[`cliente2.${k}`] = cli2Atual[k] || ''; depois[`cliente2.${k}`] = v; rotulos.push(`${CAMPOS_CASAL.cliente[k]} (2º contratante)`); }
   if (!rotulos.length) throw new Error('Nada foi alterado.');
   const motivo = motivoObrigatorio(corpo.motivo);
   const avisos = [];
@@ -729,8 +756,24 @@ function salvarDadosCasal(pedidoArquivo, corpo) {
     fs.mkdirSync(DIR_CLIENTES, { recursive: true });
     fs.writeFileSync(arqCli, paraTxt(gravar, `Cliente: ${gravar.nome || ''}`));
   }
+  // cadastro do segundo contratante (cria se ainda não houver)
+  let campoCliente2 = campos.cliente2;
+  if (Object.keys(novoCli2).length) {
+    if (!campoCliente2) {
+      const base = nomeArquivo(novoCli2.nome || 'segundo-contratante').replace(/\.txt$/, '');
+      let nomeCli = `${base}.txt`;
+      for (let i = 2; fs.existsSync(path.join(DIR_CLIENTES, nomeCli)); i += 1) nomeCli = `${base}-${i}.txt`;
+      campoCliente2 = nomeCli.replace(/\.txt$/, '');
+    }
+    const arqCli2 = path.join(DIR_CLIENTES, nomeArquivo(campoCliente2));
+    const gravar2 = { ...(fs.existsSync(arqCli2) ? lerTxt(arqCli2) : {}), ...novoCli2 };
+    if (gravar2.cpf_cnpj) delete gravar2.cpf;
+    fs.mkdirSync(DIR_CLIENTES, { recursive: true });
+    fs.writeFileSync(arqCli2, paraTxt(gravar2, `Cliente: ${gravar2.nome || ''}`));
+    if (!campos.cliente2) avisos.push('Segundo contratante incluído. Para sair no contrato, gere o contrato de novo em Contratos (o número continua o mesmo).');
+  }
   // contrato
-  const novoContrato = { ...campos, ...novoC, ...(campoCliente ? { cliente: campoCliente } : {}) };
+  const novoContrato = { ...campos, ...novoC, ...(campoCliente ? { cliente: campoCliente } : {}), ...(campoCliente2 ? { cliente2: campoCliente2 } : {}) };
   if (novoContrato.evento_data) delete novoContrato.evento_periodo;
   fs.writeFileSync(path.join(DADOS, arquivo), paraTxt(novoContrato, `Contrato: ${novoContrato.evento_nomes}`));
   // roteiro/checklist do dia: acompanha o contrato onde ainda estava igual ao que veio dele
@@ -768,7 +811,7 @@ function casalDe(usuario, arquivoPedido) {
 function meuEvento(pedidoArquivo, { carregarFin = null, admin = false, idioma = 'pt' } = {}) {
   const lang = idiomas.valido(idioma) || 'pt';
   const tr = (txt) => idiomas.tarefa(txt, lang);
-  const { arquivo, campos, cliente } = contratoDe(pedidoArquivo);
+  const { arquivo, campos, cliente, cliente2 } = contratoDe(pedidoArquivo);
   const evento = ev.carregarEvento(DADOS, arquivo, campos, cliente);
   const vertente = evento.vertente || (/^s/i.test(campos.destination || '') ? 'destination' : 'padrao');
   const ck = /^AS/i.test(campos.numero_os || '') ? montarChecklist(campos, vertente, undefined, evento) : null;
@@ -827,6 +870,8 @@ function meuEvento(pedidoArquivo, { carregarFin = null, admin = false, idioma = 
       assinatura: campos.data_assinatura || '', valor_total: fin.valorDe(campos.valor_total) || null,
       destination: /^s/i.test(campos.destination || ''), vertente,
       acesso_casal: Boolean((cliente.email || campos.email) && String(cliente.cpf_cnpj || campos.cpf_cnpj || '').replace(/\D/g, '').length >= 11),
+      cliente2: cliente2.nome || '', email2: cliente2.email || '', telefone2: cliente2.telefone || '',
+      acesso_casal2: Boolean(cliente2.email && String(cliente2.cpf_cnpj || cliente2.cpf || '').replace(/\D/g, '').length >= 11),
     };
     saida.recebimento = recebimento ? { total: recebimento.total, recebido: recebimento.recebido, a_receber: recebimento.a_receber,
       percentual: recebimento.percentual ?? null, status: recebimento.status, proxima: recebimento.proxima || null, etapas: recebimento.etapas || [] } : null;
@@ -1267,40 +1312,54 @@ const rotas = {
     const arq = path.join(DADOS, nomeArquivo(q.get('arquivo')));
     if (!fs.existsSync(arq)) throw new Error('Contrato não encontrado.');
     const campos = lerTxt(arq);
-    let cliente = {};
-    const arqCli = campos.cliente && path.join(DIR_CLIENTES, nomeArquivo(campos.cliente));
-    if (arqCli && fs.existsSync(arqCli)) cliente = lerTxt(arqCli);
-    return { campos, cliente, cliente_arquivo: arqCli && fs.existsSync(arqCli) ? path.basename(arqCli) : '' };
+    const ler = (ref) => {
+      const arqCli = ref && path.join(DIR_CLIENTES, nomeArquivo(ref));
+      return arqCli && fs.existsSync(arqCli) ? { dados: lerTxt(arqCli), arquivo: path.basename(arqCli) } : { dados: {}, arquivo: '' };
+    };
+    const c1 = ler(campos.cliente); const c2 = ler(campos.cliente2);
+    return { campos, cliente: c1.dados, cliente_arquivo: c1.arquivo, cliente2: c2.dados, cliente2_arquivo: c2.arquivo };
   },
 
-  'POST /api/previa': (q, corpo) => previa(corpo.contrato || {}, corpo.cliente || {}),
+  'POST /api/previa': (q, corpo) => previa(corpo.contrato || {}, corpo.cliente || {}, corpo.cliente2 || null),
 
   'POST /api/gerar': async (q, corpo) => {
     const cli = corpo.cliente || {};
+    const cli2 = corpo.cliente2 && Object.values(corpo.cliente2).some((v) => String(v || '').trim()) ? corpo.cliente2 : null;
     const con = { ...(corpo.contrato || {}) };
     if (!cli.nome) throw new Error('Informe o nome do contratante.');
     if (!cli.cpf_cnpj) throw new Error('Informe o CPF do contratante.');
+    if (cli2 && !cli2.nome) throw new Error('Informe o nome do segundo contratante (ou desmarque "Contrato em nome dos dois").');
+    if (cli2 && !cli2.cpf_cnpj) throw new Error('Informe o CPF do segundo contratante.');
+    if (cli2 && String(cli2.cpf_cnpj).replace(/\D/g, '') === String(cli.cpf_cnpj).replace(/\D/g, '')) throw new Error('Os dois contratantes estão com o mesmo CPF.');
     if (!con.evento_nomes) throw new Error('Informe os nomes do casal / evento.');
 
     // valida antes de gravar qualquer coisa
-    previa(con, cli);
+    previa(con, cli, cli2);
 
-    let arqCliente;
-    if (corpo.cliente_arquivo) {
-      arqCliente = nomeArquivo(corpo.cliente_arquivo);
-    } else {
-      // cliente novo: reaproveita o arquivo só se for a mesma pessoa (mesmo CPF)
-      const base = nomeArquivo(cli.nome).replace(/\.txt$/, '');
-      const cpf = String(cli.cpf_cnpj || '').replace(/\D/g, '');
-      arqCliente = `${base}.txt`;
-      for (let i = 2; fs.existsSync(path.join(DIR_CLIENTES, arqCliente)); i += 1) {
-        const existente = String(lerTxt(path.join(DIR_CLIENTES, arqCliente)).cpf_cnpj || '').replace(/\D/g, '');
-        if (cpf && existente === cpf) break;
-        arqCliente = `${base}-${i}.txt`;
+    /** Grava o cadastro do cliente: o escolhido na lista, ou um novo (reaproveita o arquivo só se for a mesma pessoa, mesmo CPF). */
+    const gravarCadastro = (dados, escolhido) => {
+      let arq;
+      if (escolhido) arq = nomeArquivo(escolhido);
+      else {
+        const base = nomeArquivo(dados.nome).replace(/\.txt$/, '');
+        const cpf = String(dados.cpf_cnpj || '').replace(/\D/g, '');
+        arq = `${base}.txt`;
+        for (let i = 2; fs.existsSync(path.join(DIR_CLIENTES, arq)); i += 1) {
+          const existente = String(lerTxt(path.join(DIR_CLIENTES, arq)).cpf_cnpj || '').replace(/\D/g, '');
+          if (cpf && existente === cpf) break;
+          arq = `${base}-${i}.txt`;
+        }
       }
-    }
-    fs.writeFileSync(path.join(DIR_CLIENTES, arqCliente), paraTxt(cli, `Cliente: ${cli.nome}`));
+      fs.writeFileSync(path.join(DIR_CLIENTES, arq), paraTxt(dados, `Cliente: ${dados.nome}`));
+      return arq;
+    };
+    const arqCliente = gravarCadastro(cli, corpo.cliente_arquivo);
     con.cliente = arqCliente.replace(/\.txt$/, '');
+    let arqCliente2 = '';
+    if (cli2) {
+      arqCliente2 = gravarCadastro(cli2, corpo.cliente2_arquivo && nomeArquivo(corpo.cliente2_arquivo) !== arqCliente ? corpo.cliente2_arquivo : '');
+      con.cliente2 = arqCliente2.replace(/\.txt$/, '');
+    } else delete con.cliente2;
 
     let arqContrato;
     if (corpo.contrato_arquivo) {
@@ -1328,6 +1387,7 @@ const rotas = {
       planilha_mantida: !r.planilha.criada,
       contrato_arquivo: arqContrato,
       cliente_arquivo: arqCliente,
+      cliente2_arquivo: arqCliente2,
     };
   },
 

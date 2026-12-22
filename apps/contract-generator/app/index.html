@@ -40,6 +40,11 @@
   input:focus, select:focus, textarea:focus { outline: 2px solid #c9b2a6; border-color: var(--marca-2); }
   textarea { min-height: 70px; resize: vertical; }
   .dica { font-size: 12px; color: var(--suave); margin-top: 3px; }
+  .chk2 { display: flex; align-items: flex-start; gap: 10px; font-weight: 400; cursor: pointer; padding: 10px 12px; border: 1px dashed var(--borda, #e5d6cd); border-radius: 10px; }
+  .chk2 input { width: 18px; height: 18px; margin-top: 2px; flex: none; }
+  .bloco2 { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--borda, #e5d6cd); }
+  .sub2 { margin: 0 0 10px; font-size: 15px; color: var(--marca, #824634); }
+  [hidden] { display: none !important; }
 
   button { font: inherit; border-radius: 8px; border: 1px solid var(--marca); padding: 9px 14px; cursor: pointer; background: #fff; color: var(--marca); font-weight: 600; }
   button:hover { background: #f3ece7; }
@@ -139,6 +144,22 @@
           <div class="c12"><label>Endereço completo (como sai no contrato)</label><input data-cli="endereco" id="enderecoCompleto"><div class="dica">Montado automaticamente a partir dos campos acima; pode ajustar se precisar.</div></div>
           <div class="c6"><label>Telefone</label><input data-cli="telefone"></div>
           <div class="c6"><label>E-mail</label><input data-cli="email" type="email"></div>
+          <div class="c12"><label class="chk2"><input type="checkbox" id="tem2"> <span><b>Contrato em nome dos dois</b> — acrescentar o segundo contratante (as duas pessoas que vão casar)</span></label></div>
+        </div>
+        <div class="grade bloco2" id="bloco2" hidden>
+          <div class="c12"><h3 class="sub2">Segundo contratante</h3>
+            <label for="cliente2_sel">Cliente cadastrado</label>
+            <select id="cliente2_sel"><option value="">— Novo cliente —</option></select>
+          </div>
+          <div class="c8"><label>Nome completo *</label><input data-cli2="nome"></div>
+          <div class="c4"><label>CPF / CNPJ *</label><input data-cli2="cpf_cnpj" placeholder="000.000.000-00"></div>
+          <div class="c6"><label>Profissão</label><input data-cli2="profissao"></div>
+          <div class="c6"><label>Estado civil</label>
+            <select data-cli2="estado_civil"><option></option><option>solteira</option><option>solteiro</option><option>casada</option><option>casado</option><option>divorciada</option><option>divorciado</option><option>viúva</option><option>viúvo</option><option>em união estável</option></select>
+          </div>
+          <div class="c12"><label>Endereço completo (como sai no contrato)</label><input data-cli2="endereco" placeholder="Rua, nº, bairro, cidade - UF, CEP"></div>
+          <div class="c6"><label>Telefone</label><input data-cli2="telefone"></div>
+          <div class="c6"><label>E-mail</label><input data-cli2="email" type="email"><div class="dica">Com e-mail e CPF, essa pessoa também entra na área do casal.</div></div>
         </div>
       </div>
 
@@ -160,6 +181,7 @@
           <div class="c4"><label>Horário da cerimônia</label><input data-con="evento_horario" type="time"></div>
           <div class="c8"><label>Local (vazio = a definir)</label><input data-con="evento_local"></div>
           <div class="c4"><label>Destination?</label><select data-con="destination"><option value="nao">Não</option><option value="sim">Sim</option></select></div>
+          <div class="c8"><label>Uso de imagem pela assessoria</label><select data-con="imagem"><option value="">Liberado (padrão do contrato)</option><option value="restrita">Restrito até o dia do casamento (nada de nomes ou imagens antes)</option></select></div>
         </div>
       </div>
 
@@ -224,7 +246,7 @@ const api = async (url, corpo) => {
 const moeda = (v) => Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
-let config, contratos = [], estado = { contrato_arquivo: '', cliente_arquivo: '', numero_os: '', servicos: {} };
+let config, contratos = [], estado = { contrato_arquivo: '', cliente_arquivo: '', cliente2_arquivo: '', numero_os: '', servicos: {} };
 
 // ---- datas: formulário usa AAAA-MM-DD, os .txt usam DD/MM/AAAA
 const paraBR = (iso) => (/^\d{4}-\d{2}-\d{2}$/.test(iso) ? iso.split('-').reverse().join('/') : iso);
@@ -246,11 +268,18 @@ function lerFormulario() {
   if (cort.length) contrato.servicos_cortesia = cort.join(', ');
   if (contrato.evento_data) delete contrato.evento_periodo;
   if (estado.numero_os) contrato.numero_os = estado.numero_os;
-  return { cliente, contrato };
+  let cliente2 = null;
+  if ($('#tem2').checked) {
+    cliente2 = {};
+    $$('[data-cli2]').forEach((el) => { if (el.value.trim()) cliente2[el.dataset.cli2] = el.value.trim(); });
+  }
+  return { cliente, contrato, cliente2 };
 }
 
-function preencher(campos = {}, cliente = {}) {
+function preencher(campos = {}, cliente = {}, cliente2 = {}) {
   $$('[data-cli]').forEach((el) => { el.value = cliente[el.dataset.cli] ?? (el.dataset.cli === 'cpf_cnpj' ? (cliente.cpf || '') : ''); });
+  preencher2(cliente2 || {});
+  $('#tem2').checked = Boolean((cliente2 || {}).nome); $('#bloco2').hidden = !$('#tem2').checked;
   $$('[data-con]').forEach((el) => {
     let v = campos[el.dataset.con] ?? '';
     if (el.type === 'date') v = paraISO(v);
@@ -270,6 +299,14 @@ function preencher(campos = {}, cliente = {}) {
   desenharServicos();
   atualizarPrevia();
 }
+
+function preencher2(dados = {}) {
+  $$('[data-cli2]').forEach((el) => { el.value = dados[el.dataset.cli2] ?? (el.dataset.cli2 === 'cpf_cnpj' ? (dados.cpf || '') : ''); });
+}
+$('#tem2').addEventListener('change', (e) => {
+  $('#bloco2').hidden = !e.target.checked;
+  if (e.target.checked) $('[data-cli2="nome"]').focus();
+});
 
 function desenharServicos() {
   $('#servicos').innerHTML = Object.entries(config.servicos).map(([id, s]) => {
@@ -300,13 +337,13 @@ let timer;
 function atualizarPrevia() {
   clearTimeout(timer);
   timer = setTimeout(async () => {
-    const { cliente, contrato } = lerFormulario();
+    const { cliente, contrato, cliente2 } = lerFormulario();
     if (!contrato.servicos) {
       $('#previa').innerHTML = '<div class="vazio">Escolha os serviços para ver os valores.</div>';
       return;
     }
     try {
-      const p = await api('/api/previa', { cliente, contrato });
+      const p = await api('/api/previa', { cliente, contrato, cliente2 });
       $('#termino').value = p.termino || '';
       $('#previa').innerHTML = `
         <div><span class="tag">${esc(p.linha_nome)}</span></div>
@@ -396,12 +433,18 @@ $('#cep').addEventListener('input', async (e) => {
 $$('[data-end]').forEach((el) => el.addEventListener('input', montarEndereco));
 
 // ---- clientes
-async function carregarClientes(sel = '') {
+async function carregarClientes(sel = '', sel2 = '') {
   const cs = await api('/api/clientes');
-  $('#cliente_sel').innerHTML = '<option value="">— Novo cliente —</option>' +
+  const opcoes = '<option value="">— Novo cliente —</option>' +
     cs.map((c) => `<option value="${esc(c.arquivo)}">${esc(c.nome)}${c.cpf ? ` · ${esc(c.cpf)}` : ''}</option>`).join('');
-  $('#cliente_sel').value = sel;
+  $('#cliente_sel').innerHTML = opcoes; $('#cliente_sel').value = sel;
+  $('#cliente2_sel').innerHTML = opcoes; $('#cliente2_sel').value = sel2;
 }
+$('#cliente2_sel').addEventListener('change', async (e) => {
+  estado.cliente2_arquivo = e.target.value;
+  preencher2(e.target.value ? await api(`/api/cliente?arquivo=${encodeURIComponent(e.target.value)}`) : {});
+  atualizarPrevia();
+});
 $('#cliente_sel').addEventListener('change', async (e) => {
   estado.cliente_arquivo = e.target.value;
   const dados = e.target.value ? await api(`/api/cliente?arquivo=${encodeURIComponent(e.target.value)}`) : {};
@@ -431,17 +474,18 @@ $('#listaContratos').addEventListener('click', async (e) => {
   const r = await api(`/api/contrato?arquivo=${encodeURIComponent(li.dataset.arq)}`);
   estado.contrato_arquivo = li.dataset.arq;
   estado.cliente_arquivo = r.cliente_arquivo;
-  await carregarClientes(r.cliente_arquivo);
-  preencher(r.campos, r.cliente);
+  estado.cliente2_arquivo = r.cliente2_arquivo || '';
+  await carregarClientes(r.cliente_arquivo, estado.cliente2_arquivo);
+  preencher(r.campos, r.cliente, r.cliente2);
   $('#resultado').innerHTML = '';
   desenharLista();
   window.scrollTo({ top: 0, behavior: 'smooth' });
 });
 
 function novo() {
-  estado = { contrato_arquivo: '', cliente_arquivo: '', numero_os: '', servicos: {} };
-  $('#cliente_sel').value = '';
-  preencher({}, {});
+  estado = { contrato_arquivo: '', cliente_arquivo: '', cliente2_arquivo: '', numero_os: '', servicos: {} };
+  $('#cliente_sel').value = ''; $('#cliente2_sel').value = '';
+  preencher({}, {}, {});
   $('#resultado').innerHTML = '';
   desenharLista();
 }
@@ -449,23 +493,24 @@ $('#btnNovo').addEventListener('click', novo);
 
 // ---- gerar
 $('#btnGerar').addEventListener('click', async () => {
-  const { cliente, contrato } = lerFormulario();
+  const { cliente, contrato, cliente2 } = lerFormulario();
   const b = $('#btnGerar');
   b.disabled = true; b.textContent = 'Gerando…';
   try {
     const r = await api('/api/gerar', {
-      cliente, contrato, pdf: $('#comPdf').checked,
-      cliente_arquivo: estado.cliente_arquivo, contrato_arquivo: estado.contrato_arquivo,
+      cliente, contrato, cliente2, pdf: $('#comPdf').checked,
+      cliente_arquivo: estado.cliente_arquivo, cliente2_arquivo: cliente2 ? estado.cliente2_arquivo : '', contrato_arquivo: estado.contrato_arquivo,
     });
     estado.contrato_arquivo = r.contrato_arquivo;
     estado.cliente_arquivo = r.cliente_arquivo;
+    estado.cliente2_arquivo = r.cliente2_arquivo || '';
     estado.numero_os = r.numero;
     $('#resultado').innerHTML = `<div class="aviso ok"><b>Contrato ${esc(r.numero)} gerado.</b><br>
       ${r.arquivos.map(esc).join('<br>')}
       ${r.planilha_mantida ? '<br><i>Planilha financeira já existia e foi mantida.</i>' : ''}<br><br>
       <button type="button" id="btnAbrir">Abrir pasta do casal</button></div>`;
     $('#btnAbrir').onclick = () => api('/api/abrir', { caminho: r.pasta });
-    await carregarClientes(r.cliente_arquivo);
+    await carregarClientes(r.cliente_arquivo, estado.cliente2_arquivo);
     await carregarContratos();
     atualizarPrevia();
   } catch (e) {

@@ -92,6 +92,9 @@ function enriquecer(dados, empresa = {}) {
   out.data_assinatura = dataBR(assinatura);
   out.data_assinatura_extenso = dataExtenso(assinatura);
 
+  // contrato em nome dos dois e cessão de imagem só a partir do dia do evento (imagem: restrita)
+  out.tem_contratante2 = Boolean(String(out.contratante2_nome || '').trim());
+  out.imagem_restrita = /^restrit/i.test(String(dados.imagem || '').trim());
   return out;
 }
 

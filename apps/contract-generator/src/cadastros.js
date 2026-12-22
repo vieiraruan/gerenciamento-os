@@ -57,13 +57,11 @@ function buscarCliente(referencia, dir) {
  * contrato têm prioridade (servem para ajustes pontuais).
  */
 function aplicarCliente(dados, dir) {
-  if (!dados.cliente) return dados;
-  const cliente = buscarCliente(dados.cliente, dir);
-
   const doCadastro = {};
-  for (const [k, v] of Object.entries(cliente)) {
-    const chave = k === 'cpf_cnpj' ? 'cpf' : k;
-    doCadastro[`contratante_${chave}`] = v;
+  // cliente: contratante principal (contratante_*); cliente2: segundo contratante, quando o contrato é em nome dos dois (contratante2_*)
+  for (const [campo, prefixo] of [['cliente', 'contratante_'], ['cliente2', 'contratante2_']]) {
+    if (!dados[campo]) continue;
+    for (const [k, v] of Object.entries(buscarCliente(dados[campo], dir))) doCadastro[`${prefixo}${k === 'cpf_cnpj' ? 'cpf' : k}`] = v;
   }
   return { ...doCadastro, ...dados };
 }

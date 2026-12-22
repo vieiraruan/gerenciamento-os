@@ -139,6 +139,11 @@
     <label>CPF / CNPJ<input name="cpf_cnpj" inputmode="numeric" maxlength="20" placeholder="Só números ou com pontos"></label>
     <label>Telefone<input name="telefone" type="tel" maxlength="40"></label>
     <label class="largo">E-mail (usado para o casal entrar no Lotus)<input name="email" type="email" maxlength="200" autocomplete="off"></label>
+    <h4>Segundo contratante <span style="text-transform:none;font-weight:400">(contrato em nome dos dois — opcional)</span></h4>
+    <label class="largo">Nome completo<input name="c2_nome" maxlength="200"></label>
+    <label>CPF / CNPJ<input name="c2_cpf_cnpj" inputmode="numeric" maxlength="20"></label>
+    <label>Telefone<input name="c2_telefone" type="tel" maxlength="40"></label>
+    <label class="largo">E-mail (também entra na área do casal)<input name="c2_email" type="email" maxlength="200" autocomplete="off"></label>
     <p class="nota" id="notaAcesso"></p>
     <label class="largo">Motivo da alteração * <span class="s" style="font-weight:400">(fica no registro de alterações)</span><textarea name="motivo" rows="2" maxlength="300" placeholder="Ex.: casal mudou a data; e-mail enviado pelo casal no WhatsApp"></textarea></label>
     <p class="nota">Muda os dados no Lotus: cronograma, alertas, área do casal e acesso. O contrato assinado (documento) não muda; para gerar um novo, use Contratos.</p>
@@ -320,7 +325,9 @@ function abaContrato(el) {
       <p class="msg-pdf s" id="msgPdf" role="status" aria-live="polite" hidden></p><dl class="dados">
       ${linha('Número', esc(ct.numero_os))}${linha('Linha', esc(ct.linha))}${linha('Serviços', esc(ct.servicos.join(' + ')))}
       ${linha('Contratante', esc(ct.cliente))}${linha('E-mail', ct.email ? `<a class="lk" href="mailto:${esc(ct.email)}">${esc(ct.email)}</a>` : '')}
-      ${linha('Telefone', esc(ct.telefone))}${linha('Assinatura', esc(ct.assinatura))}
+      ${linha('Telefone', esc(ct.telefone))}
+      ${linha('2º contratante', esc(ct.cliente2))}${linha('E-mail (2º)', ct.email2 ? `<a class="lk" href="mailto:${esc(ct.email2)}">${esc(ct.email2)}</a>` : '')}${linha('Telefone (2º)', esc(ct.telefone2))}
+      ${linha('Assinatura', esc(ct.assinatura))}
       ${linha('Casamento', esc(ev.data_extenso || ev.data || ev.periodo))}${linha('Horário', esc(ev.horario))}${linha('Local', esc(ct.local || ev.local))}
       ${linha('Convidados', esc(ct.convidados))}${linha('Destination', ct.destination ? 'sim' : 'não')}
       ${linha('Área do casal', ct.acesso_casal ? '<span class="badge b-ok">pronta</span> <span class="s">e-mail do contrato + CPF no 1º acesso</span>' : '<span class="badge b-atr">falta e-mail ou CPF</span> <span class="s">preencha em ✎ Editar dados</span>')}
@@ -384,7 +391,7 @@ async function abrirDados() {
   formD.evento_nomes.value = c.evento_nomes; formD.evento_data.value = isoDe(c.evento_data); formD.evento_horario.value = horaDe(c.evento_horario);
   formD.sem_data.checked = !c.evento_data && Boolean(c.evento_periodo); formD.evento_periodo.value = c.evento_periodo;
   formD.evento_local.value = c.evento_local; formD.convidados.value = c.convidados;
-  for (const n of ['nome', 'cpf_cnpj', 'telefone', 'email']) formD[n].value = k[n];
+  for (const n of ['nome', 'cpf_cnpj', 'telefone', 'email']) { formD[n].value = k[n]; formD[`c2_${n}`].value = (DADOS.cliente2 || {})[n] || ''; }
   document.getElementById('notaAcesso').textContent = DADOS.acessos.length
     ? `O casal já entrou com: ${DADOS.acessos.join(', ')}. Mudar o e-mail aqui não tira esse acesso (para isso, use Usuários).`
     : 'O casal entra com este e-mail e, no 1º acesso, com o CPF/CNPJ como senha (ou pelo Google com o mesmo e-mail).';
@@ -406,9 +413,11 @@ formD.addEventListener('submit', async (e) => {
   // horário que já estava no mesmo formato não conta como mudança
   if (horaDe(DADOS.contrato.evento_horario) === contrato.evento_horario) contrato.evento_horario = DADOS.contrato.evento_horario;
   const cliente = {}; for (const n of ['nome', 'cpf_cnpj', 'telefone', 'email']) cliente[n] = formD[n].value;
+  const cliente2 = {}; for (const n of ['nome', 'cpf_cnpj', 'telefone', 'email']) cliente2[n] = formD[`c2_${n}`].value;
+  const temC2 = DADOS.tem_cliente2 || Object.values(cliente2).some((v) => v.trim());
   const b = document.getElementById('btnSalvarDados'); b.disabled = true; b.textContent = 'Salvando…';
   try {
-    const r = await api('/api/casais/dados', { arquivo: P.arquivo, contrato, cliente, motivo: formD.motivo.value });
+    const r = await api('/api/casais/dados', { arquivo: P.arquivo, contrato, cliente, ...(temC2 ? { cliente2 } : {}), motivo: formD.motivo.value });
     dlgD.close(); P = r.painel; AVISOS = [`✔ Alterado: ${r.alterados.join(', ')}.`, ...r.avisos];
     document.title = `${P.evento.nomes} · Casais · Lotus`; desenharPainel();
     setTimeout(() => { AVISOS = []; }, 0);

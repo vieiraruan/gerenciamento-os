@@ -256,7 +256,7 @@ function permitido(papel, chave) {
 // ---------------------------------------------------------------------------
 /**
  * @param {{ arquivoUsuarios: string, arquivoSenhas?: string, env?: object,
- *   casalPorEmail?: (email) => ({arquivo, nome, cpf}|null), casalPorArquivo?: (arquivo) => ({arquivo, nome, cpf}|null) }} op
+ *   casalPorEmail?: (email) => ({arquivo, nome, cpf}|null), casalPorArquivo?: (arquivo, email) => ({arquivo, nome, cpf}|null) }} op
  *   Casais também entram com e-mail e senha: o e-mail do cliente no contrato e, no primeiro acesso, o CPF/CNPJ do
  *   contrato; na hora criam uma senha própria (o CPF deixa de valer).
  * @returns {{ ativo, usuarios, senhas, tratar(req, res, url): Promise<{fim?: true, usuario?: object}> }}
@@ -362,7 +362,7 @@ function criarAuth({ arquivoUsuarios, arquivoSenhas, env = process.env, casalPor
         return { fim: true };
       }
       // primeiro acesso: e-mail do cliente no contrato + CPF/CNPJ do contrato
-      const casal = bruto ? casalPorArquivo(bruto.casal) : casalPorEmail(email);
+      const casal = bruto ? casalPorArquivo(bruto.casal, email) : casalPorEmail(email);
       const doc = digitos(casal && casal.cpf);
       if (!casal || !(doc.length === 11 || doc.length === 14) || digitos(senha) !== doc) return falha();
       erros.delete(`email:${email}`);
@@ -376,7 +376,7 @@ function criarAuth({ arquivoUsuarios, arquivoSenhas, env = process.env, casalPor
       if (req.method === 'GET') { const i = idiomaDe(req, url); return html(res, 200, paginaNovaSenha(pend, url.searchParams.get('erro'), i.lang), i), { fim: true }; }
       const f = await lerForm(req);
       const s1 = String(f.senha || ''); const s2 = String(f.confirmar || '');
-      const casal = casalPorArquivo(pend.arquivo);
+      const casal = casalPorArquivo(pend.arquivo, pend.email);
       const erroSenha = !origemOk(req) ? 'origem' : s1.length < 8 ? 'curta' : s1 !== s2 ? 'diferentes'
         : (casal && digitos(s1) === digitos(casal.cpf)) ? 'cpf' : '';
       if (erroSenha) { redirecionar(res, `/auth/nova-senha?erro=${erroSenha}`); return { fim: true }; }
