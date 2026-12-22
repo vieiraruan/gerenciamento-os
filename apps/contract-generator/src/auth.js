@@ -239,7 +239,7 @@ const EQUIPE = [
   /^GET \/agenda$/, /^GET \/api\/agenda$/,
 ];
 const CASAL = [/^GET \/(inicio)?$/, /^GET \/api\/eu$/, /^GET \/meu-evento$/, /^GET \/api\/meu-evento$/,
-  /^POST \/api\/meu-evento\/(tarefa|tarefa-propria|pagamento)$/];
+  /^POST \/api\/meu-evento\/(tarefa|tarefa-propria|pagamento|convidados)$/, /^GET \/api\/meu-evento\/convidados\.xlsx$/];
 // rotas que mexem no computador onde o servidor roda: nunca no Lotus online
 const SO_LOCAL = [/^POST \/api\/(encerrar|abrir)$/];
 

@@ -18,6 +18,7 @@ const RAIZ = path.resolve(__dirname, '..');
 const MODELO = path.join(RAIZ, 'templates', 'checklist_evento.docx');
 const MODELO_PADRAO = path.join(RAIZ, 'templates', 'checklist_evento_padrao.docx');
 const { linhasServicos } = require('./eventoPadrao');
+const conv = require('./convidados');
 
 const dataBr = (d) => d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' });
 const somarDias = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
@@ -39,7 +40,7 @@ function chegadaTxt(f) {
 }
 
 /** Dados do checklist do evento (também usados no painel do dia e na prévia). */
-function montarChecklistEvento(contrato, evento, { destination = true } = {}) {
+function montarChecklistEvento(contrato, evento, { destination = true, convidados = null } = {}) {
   const vertente = destination ? 'destination' : 'padrao';
   let data = null;
   try { data = contrato.evento_data ? parseData(contrato.evento_data) : null; } catch { data = null; }
@@ -55,11 +56,19 @@ function montarChecklistEvento(contrato, evento, { destination = true } = {}) {
   const qConv = i.convidados || contrato.convidados;
   const qPad = i.padrinhos || contrato.padrinhos || contrato.casais_padrinhos;
   const qCri = i.criancas || contrato.criancas;
-  const conv = [
+  const convTxt = [
     qConv && `${qConv} convidados`,
     qPad && `${qPad} casais de padrinhos`,
     qCri && `${qCri} crianças`,
   ].filter(Boolean).join(' · ');
+  // lista de convidados do casal (área do casal › Convidados): números da lista e nomes para o painel do dia
+  const listaConv = (convidados && convidados.lista) || [];
+  const rc = listaConv.length ? conv.resumo(listaConv, convidados.limite || contrato.convidados) : null;
+  const convLista = rc ? [
+    `${rc.convidados} na lista (${rc.confirmados} confirmados${rc.aguardando ? `, ${rc.aguardando} sem resposta` : ''})`,
+    `${rc.adultos} ${rc.adultos === 1 ? 'adulto' : 'adultos'}${rc.criancas + rc.bebes ? ` e ${rc.criancas + rc.bebes} ${rc.criancas + rc.bebes === 1 ? 'criança' : 'crianças'}` : ''}`,
+    rc.limite_contrato ? `contrato: até ${rc.limite_contrato}${rc.acima_do_contrato ? ` — ${rc.acima_do_contrato} acima` : ''}` : '',
+  ].filter(Boolean).join(' · ') : '';
 
   const montagemVespera = lista('vespera');
   const posterior = lista('posterior');
@@ -70,7 +79,10 @@ function montarChecklistEvento(contrato, evento, { destination = true } = {}) {
     data_extenso: data ? data.toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) : 'Data a definir',
     data_evento: data ? dataBr(data) : 'dia do evento',
     data_vespera: data ? dataBr(somarDias(data, -1)) : 'véspera',
-    convidados_txt: conv || 'convidados a definir',
+    convidados_txt: convLista || convTxt || 'convidados a definir',
+    tem_convidados: listaConv.length > 0,
+    convidados_resumo: rc,
+    convidados_lista: rc ? conv.paraPainel(listaConv, convidados.lados || conv.ladosDoCasal(contrato.evento_nomes)) : [],
     cerimonia_txt: `${exibirHora(i.hora_cerimonia)} · ${i.local_cerimonia || ''}`,
     recepcao_txt: `${inicioRecepcao ? `${inicioRecepcao.hora ? exibirHora(inicioRecepcao.hora) : ''} · ` : ''}${i.local_recepcao || ''}`,
     responsavel_montagem: i.responsavel_montagem || 'Tayná Alves',
@@ -169,14 +181,15 @@ function carimbo() {
  * Grava o checklist do evento (.docx) e o painel do dia (.html) na pasta do casal.
  * Recusa se houver pendências. Nunca sobrescreve: com novaVersao, grava cópias com data e hora.
  */
-function gravarChecklistEvento(contrato, evento, pastaCasal, { novaVersao = false, destination = true } = {}) {
+function gravarChecklistEvento(contrato, evento, pastaCasal, { novaVersao = false, destination = true, convidados = null, forcar = false } = {}) {
   const falta = pendencias(evento);
-  if (falta.length) {
+  // forcar: geração automática (7 dias antes / véspera) — sai com o que houver; as pendências vão no aviso
+  if (falta.length && !forcar) {
     const e = new Error(`Preencha antes de gerar: ${falta.slice(0, 8).join('; ')}${falta.length > 8 ? ` (+${falta.length - 8})` : ''}`);
     e.pendencias = falta;
     throw e;
   }
-  const dados = montarChecklistEvento(contrato, evento, { destination });
+  const dados = montarChecklistEvento(contrato, evento, { destination, convidados });
   fs.mkdirSync(pastaCasal, { recursive: true });
   let docx = path.join(pastaCasal, nomeArquivo('CHECKLIST DO EVENTO', dados.titulo_nomes, 'docx'));
   let html = path.join(pastaCasal, nomeArquivo('PAINEL DO EVENTO', dados.titulo_nomes, 'html'));
@@ -191,7 +204,7 @@ function gravarChecklistEvento(contrato, evento, pastaCasal, { novaVersao = fals
   fs.writeFileSync(docx, doc.getZip().generate({ type: 'nodebuffer', compression: 'DEFLATE' }));
   const { gerarPainel } = require('./painel');
   fs.writeFileSync(html, gerarPainel(dados));
-  return { existe: false, arquivo: docx, arquivos: [docx, html] };
+  return { existe: false, arquivo: docx, arquivos: [docx, html], pendencias: falta };
 }
 
 module.exports = { montarChecklistEvento, gravarChecklistEvento };

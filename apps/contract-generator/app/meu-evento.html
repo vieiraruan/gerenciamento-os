@@ -77,6 +77,7 @@
   .lk { color: var(--marca); font-weight: 600; text-decoration: none; } .lk:hover { text-decoration: underline; }
   .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; border: 1px solid var(--borda); background: #fff; color: var(--marca); border-radius: 10px; padding: 8px 14px; font: inherit; font-weight: 600; cursor: pointer; min-height: 42px; }
   .btn.primario { background: var(--marca); border-color: var(--marca); color: #fff; }
+  a.btn { text-decoration: none; }
   .btn:disabled { opacity: .6; cursor: wait; }
   .ed { border: 0; background: none; color: var(--marca); font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; padding: 2px 4px; margin-left: 4px; text-decoration: underline; }
   .barra-nova { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
@@ -100,7 +101,29 @@
   .toast { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); background: #2b2220; color: #fff; padding: 10px 16px; border-radius: 10px; font-size: 14px; z-index: 50; box-shadow: 0 8px 24px rgba(0,0,0,.25); }
   footer { text-align: center; color: var(--suave); font-size: 12px; margin-top: 26px; }
 
+  /* convidados */
+  .kpis.k4 { grid-template-columns: repeat(4, 1fr); }
+  .barra-conv { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 12px; }
+  .barra-conv input[type=search] { flex: 1 1 220px; width: auto; }
+  .conv-l { display: grid; grid-template-columns: minmax(0, 1fr) 150px auto; gap: 8px; align-items: center; padding: 9px 0; border-top: 1px dashed #f1e7e1; }
+  .conv-l:first-child { border-top: 0; }
+  .conv-l .cn b { font-weight: 600; } .conv-l .cn .s { margin-top: 1px; }
+  .conv-l select { min-height: 36px; padding: 5px 8px; font-size: 14px; }
+  select.cf-sim { background: #e6f2ea; color: var(--ok); border-color: #bcdcc7; }
+  select.cf-nao { background: #f1edea; color: var(--suave); }
+  select.cf-aguardando { background: #fff4dc; color: var(--aviso); border-color: #f0d9a8; }
+  .tag.pad { background: #efe4f7; color: #6b3d8c; } .tag.ess { background: #fde8e6; color: var(--erro); } .tag.fora { background: #e5eef7; color: var(--azul); }
+  .chk { flex-direction: row !important; align-items: center; gap: 8px !important; font-weight: 500 !important; }
+  .chk input { width: 20px; min-height: 20px; height: 20px; accent-color: var(--marca); }
+  .chks { grid-column: 1 / -1; display: flex; gap: 18px; flex-wrap: wrap; }
+  .nota { font-size: 13px; color: var(--suave); margin: 8px 0 0; }
+  .nota.alerta-nota { color: var(--erro); font-weight: 600; }
+  textarea.colar { min-height: 180px; font-family: ui-monospace, Consolas, monospace; font-size: 12.5px; }
+
   @media (max-width: 700px) {
+    .kpis.k4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .abas { gap: 4px; padding: 6px 0; } .abas button { min-width: 0; padding: 8px 4px; font-size: 14px; } .abas .n { display: block; margin-left: 0; }
+    .conv-l { grid-template-columns: minmax(0, 1fr) auto; } .conv-l .cn { grid-column: 1 / -1; }
     .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } .kpis .kpi:last-child:nth-child(odd) { grid-column: 1 / -1; }
     .tarefa { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .tarefa > div:first-child { grid-column: 1 / -1; }
     .forn-corpo { grid-template-columns: 1fr; }
@@ -138,6 +161,47 @@
   </form>
 </dialog>
 
+<dialog id="dlgConv" aria-labelledby="dlgConvTit">
+  <form method="dialog" id="formConv">
+    <h3 id="dlgConvTit"></h3>
+    <label class="largo"><span data-i18n="cv_nome">Nome</span><input name="nome" maxlength="120" required autocomplete="off"></label>
+    <label><span data-i18n="cv_lado">Convidado de</span><select name="lado"></select></label>
+    <label><span data-i18n="cv_confirmacao">Confirmação</span><select name="confirmacao"><option value="aguardando" data-i18n="cf_aguardando">Aguardando</option><option value="sim" data-i18n="cf_sim">Confirmado</option><option value="nao" data-i18n="cf_nao">Não vai</option></select></label>
+    <label><span data-i18n="cv_grupo">Grupo</span><select name="grupo"><option value="">—</option><option value="familia" data-i18n="g_familia">Família</option><option value="amigos" data-i18n="g_amigos">Amigos</option><option value="trabalho" data-i18n="g_trabalho">Trabalho</option><option value="outros" data-i18n="g_outros">Outros</option></select></label>
+    <label><span data-i18n="cv_categoria">Idade</span><select name="categoria"><option value="adulto" data-i18n="c_adulto">Adulto</option><option value="crianca" data-i18n="c_crianca">Criança</option><option value="bebe" data-i18n="c_bebe">Bebê (0 a 3)</option></select></label>
+    <label><span data-i18n="cv_genero">Gênero</span><select name="genero"><option value="">—</option><option value="f" data-i18n="ge_f">Feminino</option><option value="m" data-i18n="ge_m">Masculino</option></select></label>
+    <label><span data-i18n="cv_convite">Convite</span><select name="convite"><option value="">—</option><option value="impresso" data-i18n="cvt_impresso">Impresso</option><option value="digital" data-i18n="cvt_digital">Digital</option></select></label>
+    <div class="chks">
+      <label class="chk"><input type="checkbox" name="padrinho"><span data-i18n="cv_padrinho">Padrinho/madrinha</span></label>
+      <label class="chk"><input type="checkbox" name="essencial"><span data-i18n="cv_essencial">Essencial</span></label>
+      <label class="chk"><input type="checkbox" name="mora_fora"><span data-i18n="cv_mora_fora">Mora fora</span></label>
+    </div>
+    <label><span data-i18n="cv_pe">Nº do pé (chinelos)</span><input name="numeracao_pe" maxlength="12" inputmode="numeric"></label>
+    <label><span data-i18n="cv_mesa">Mesa</span><input name="mesa" maxlength="30"></label>
+    <label class="largo"><span data-i18n="cv_telefone">Telefone</span><input name="telefone" maxlength="30" inputmode="tel"></label>
+    <label class="largo"><span data-i18n="cv_obs">Observação</span><input name="observacao" maxlength="300" data-i18n-ph="cv_obs_ph" placeholder="Ex.: vegetariana, cadeira de rodas"></label>
+    <div class="apagar-zona" id="zonaApagarConv">
+      <button type="button" class="btn perigo" id="btnApagarConv" style="justify-self:start" data-i18n="cv_apagar">Tirar da lista</button>
+      <div id="zonaMotivoConv" hidden style="display:grid;gap:8px">
+        <label><span data-i18n="cv_motivo">Por que tirar da lista? (fica no histórico)</span><input name="motivo" maxlength="300"></label>
+        <button type="button" class="btn perigo" id="btnConfirmarApagarConv" style="justify-self:start" data-i18n="cv_apagar">Tirar da lista</button>
+      </div>
+    </div>
+    <p class="erro" id="erroConv" role="alert" hidden></p>
+    <div class="botoes"><button type="button" class="btn" id="btnCancelarConv" data-i18n="cancelar">Cancelar</button><button type="submit" class="btn primario" id="btnSalvarConv" data-i18n="ac.salvar">Salvar</button></div>
+  </form>
+</dialog>
+
+<dialog id="dlgColar" aria-labelledby="dlgColarTit">
+  <form method="dialog" id="formColar">
+    <h3 id="dlgColarTit" data-i18n="cv_colar_tit">Colar da planilha</h3>
+    <p class="s largo" style="margin:-4px 0 0" data-i18n="cv_colar_ajuda">Na planilha, selecionem as colunas junto com a linha de títulos, copiem (Ctrl+C) e colem aqui.</p>
+    <label class="largo"><textarea name="texto" class="colar" spellcheck="false"></textarea></label>
+    <p class="erro" id="erroColar" role="alert" hidden></p>
+    <div class="botoes"><button type="button" class="btn" id="btnCancelarColar" data-i18n="cancelar">Cancelar</button><button type="submit" class="btn primario" id="btnEnviarColar" data-i18n="cv_colar_btn">Adicionar à lista</button></div>
+  </form>
+</dialog>
+
 <dialog id="dlgPag" aria-labelledby="dlgTit">
   <form method="dialog" id="formPag">
     <h3 id="dlgTit" data-i18n="enviar_pag">Enviar pagamento</h3>
@@ -165,7 +229,7 @@ const hojeIso = () => { const d = new Date(); return `${d.getFullYear()}-${Strin
 const classeSt = (st) => st === 'FINALIZADO' ? 'st-FINALIZADO' : st === 'EM ANDAMENTO' ? 'st-EM-ANDAMENTO' : st === 'EM COTAÇÃO' ? 'st-EM-COTACAO' : /^NÃO/.test(st) ? 'st-NAO' : '';
 const ARQ = new URLSearchParams(location.search).get('arquivo') || '';
 const comArq = (url) => `${url}${url.includes('?') ? '&' : '?'}idioma=${I18N.idioma}${ARQ ? `&arquivo=${encodeURIComponent(ARQ)}` : ''}`;
-let D = null; let EU = { papel: 'admin' }; let aba = 'prep'; let filtro = 'afazer'; let visao = (() => { try { return localStorage.getItem('lotus-visao') || 'lista'; } catch { return 'lista'; } })(); const abertos = new Set();
+let D = null; let EU = { papel: 'admin' }; let aba = 'prep'; let filtroConv = 'todos'; let filtro = 'afazer'; let visao = (() => { try { return localStorage.getItem('lotus-visao') || 'lista'; } catch { return 'lista'; } })(); const abertos = new Set();
 
 function toast(msg) { const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg; document.body.appendChild(t); setTimeout(() => t.remove(), 3200); }
 
@@ -193,9 +257,10 @@ function desenhar() {
     <div class="abas" role="tablist">
       ${c ? `<button role="tab" aria-selected="${aba === 'prep'}" data-aba="prep">${t('aba_prep')}<span class="n">(${pend})</span></button>` : ''}
       <button role="tab" aria-selected="${aba === 'forn'}" data-aba="forn">${t('aba_forn')}<span class="n">(${D.fornecedores.length})</span></button>
+      ${D.convidados ? `<button role="tab" aria-selected="${aba === 'conv'}" data-aba="conv">${t('aba_conv')}<span class="n">(${D.convidados.resumo.convidados})</span></button>` : ''}
     </div>
     ${(D.alertas || []).some((a) => a.nivel !== 'info') ? `<div class="card"><h2>${t('atencao')}</h2><div id="alertas"></div></div>` : ''}
-    <div id="painel">${aba === 'prep' && c ? painelPrep(c) : painelForn()}</div>`;
+    <div id="painel">${aba === 'conv' && D.convidados ? painelConv() : aba === 'prep' && c ? painelPrep(c) : painelForn()}</div>`;
   const al = document.getElementById('alertas'); if (al) Acomp.alertas(al, D.alertas, { semInfo: true });
   const bd = document.getElementById('bd'); if (bd) Acomp.burndown(bd, D.burndown);
   const kb = document.getElementById('kb');
@@ -378,6 +443,103 @@ function cartaoForn(f) {
   </div>`;
 }
 
+// ---------------- Convidados ----------------
+const semAcento = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const ladoTxt = (c) => (c.lado === '1' ? D.convidados.lados[0] : c.lado === '2' ? D.convidados.lados[1] : c.lado === 'ambos' ? t('cv_ambos') : '');
+const FILTROS_CONV = { todos: () => true, sim: (c) => c.confirmacao === 'sim', aguardando: (c) => c.confirmacao === 'aguardando', nao: (c) => c.confirmacao === 'nao', pad: (c) => c.padrinho, ess: (c) => c.essencial };
+function painelConv() {
+  const C = D.convidados; const r = C.resumo; const pz = C.prazo;
+  const nota = !pz.aberta ? `<p class="nota alerta-nota">${t('cv_fechada', { d: dBr(pz.fecha_em) })}${C.pode_editar ? ` ${t('cv_equipe_edita')}` : ''}</p>`
+    : pz.ultimo_dia ? `<p class="nota">${t('cv_prazo', { d: dBr(pz.ultimo_dia) })}</p>` : '';
+  const lista = C.lista.filter(FILTROS_CONV[filtroConv] || FILTROS_CONV.todos);
+  const chip = (id, rot, n) => `<button data-filtro-conv="${id}" aria-pressed="${filtroConv === id}">${rot}${n !== undefined ? ` (${n})` : ''}</button>`;
+  const ed = C.pode_editar;
+  return `<div class="card">
+      <div class="kpis k4">
+        <div class="kpi"><div class="r">${t('cv_kpi_lista')}</div><div class="v">${r.convidados}</div></div>
+        <div class="kpi"><div class="r">${t('cv_kpi_conf')}</div><div class="v">${r.confirmados}</div></div>
+        <div class="kpi"><div class="r">${t('cv_kpi_aguard')}</div><div class="v">${r.aguardando}</div></div>
+        <div class="kpi"><div class="r">${t('cv_kpi_nao')}</div><div class="v">${r.nao_vao}</div></div>
+      </div>
+      ${r.total ? `<p class="nota">${t('cv_detalhe', { a: r.adultos, c: r.criancas + r.bebes, p: r.padrinhos })} · ${esc(C.lados[0])}: ${r.lado1} · ${esc(C.lados[1])}: ${r.lado2} · ${t('cv_ambos')}: ${r.ambos}</p>` : ''}
+      ${r.limite_contrato ? `<p class="nota ${r.acima_do_contrato ? 'alerta-nota' : ''}">${t('cv_contrato', { n: r.limite_contrato })}${r.acima_do_contrato ? ` ${t('cv_acima', { n: r.acima_do_contrato })}` : ''}</p>` : ''}
+      ${nota}
+    </div>
+    <div class="barra-conv">
+      <input type="search" id="buscaConv" placeholder="${esc(t('cv_buscar'))}" aria-label="${esc(t('cv_buscar'))}">
+      ${ed ? `<button class="btn primario" data-novo-conv>${t('cv_novo')}</button><button class="btn" data-colar-conv>${t('cv_colar')}</button>` : ''}
+      ${r.total ? `<a class="btn" href="${comArq('/api/meu-evento/convidados.xlsx')}">${t('cv_baixar')}</a>` : ''}
+    </div>
+    ${r.total ? `<div class="filtros">${chip('todos', t('cv_f_todos'), r.total)}${chip('sim', t('cv_f_conf'), r.confirmados)}${chip('aguardando', t('cv_f_aguard'), r.aguardando)}${chip('nao', t('cv_f_nao'), r.nao_vao)}${chip('pad', t('cv_f_pad'))}${chip('ess', t('cv_f_ess'))}</div>` : ''}
+    <div class="card" id="listaConv">${!r.total ? `<p class="s" style="margin:0">${t('cv_vazio')}</p>`
+      : !lista.length ? `<p class="s" style="margin:0">${t('cv_nenhum_filtro')}</p>`
+      : lista.map((c) => linhaConv(c, ed)).join('')}</div>`;
+}
+function linhaConv(c, ed) {
+  const info = [ladoTxt(c), c.grupo ? t(`g_${c.grupo}`) : '', c.categoria !== 'adulto' ? t(`c_${c.categoria}`) : '', c.mesa ? `${t('cv_mesa')} ${c.mesa}` : '', c.observacao].filter(Boolean);
+  const tags = [c.padrinho && `<span class="tag pad">${t('cv_tag_pad')}</span>`, c.essencial && `<span class="tag ess">${t('cv_tag_ess')}</span>`, c.mora_fora && `<span class="tag fora">${t('cv_tag_fora')}</span>`].filter(Boolean).join('');
+  return `<div class="conv-l" data-busca="${esc(semAcento(`${c.nome} ${c.mesa || ''} ${ladoTxt(c)} ${c.observacao || ''}`))}">
+    <div class="cn"><b>${esc(c.nome)}</b>${tags}<div class="s">${info.map(esc).join(' · ')}</div></div>
+    <select class="cf-${esc(c.confirmacao)}" data-confirma="${esc(c.id)}" aria-label="${esc(t('cv_confirmacao'))}" ${ed ? '' : 'disabled'}>
+      ${['aguardando', 'sim', 'nao'].map((v) => `<option value="${v}" ${c.confirmacao === v ? 'selected' : ''}>${t(`cf_${v}`)}</option>`).join('')}</select>
+    ${ed ? `<button class="ed" data-editar-conv="${esc(c.id)}">${t('editar')}</button>` : '<span></span>'}
+  </div>`;
+}
+async function enviarConv(dados) {
+  const r = await fetch(comArq('/api/meu-evento/convidados'), { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ arquivo: ARQ || undefined, idioma: I18N.idioma, ...dados }) });
+  const d = await r.json(); if (!r.ok) throw new Error(d.erro || t('erro_salvar'));
+  const busca = (document.getElementById('buscaConv') || {}).value || '';
+  D = d; desenhar();
+  const b = document.getElementById('buscaConv'); if (b && busca) { b.value = busca; filtrarBusca(); }
+  return d;
+}
+function filtrarBusca() {
+  const q = semAcento(document.getElementById('buscaConv').value.trim());
+  document.querySelectorAll('#listaConv .conv-l').forEach((l) => { l.style.display = !q || l.dataset.busca.includes(q) ? '' : 'none'; });
+}
+const dlgC = document.getElementById('dlgConv'); const formC = document.getElementById('formConv'); const erroC = document.getElementById('erroConv');
+let convEd = null;
+function abrirConv(c) {
+  convEd = c; formC.reset(); erroC.hidden = true; document.getElementById('zonaMotivoConv').hidden = true;
+  const L = D.convidados.lados;
+  formC.lado.innerHTML = `<option value="">—</option><option value="1">${esc(L[0])}</option><option value="2">${esc(L[1])}</option><option value="ambos">${esc(t('cv_ambos'))}</option>`;
+  document.getElementById('dlgConvTit').textContent = c ? t('cv_tit_editar') : t('cv_tit_novo');
+  document.getElementById('zonaApagarConv').hidden = !c;
+  const v = c || { confirmacao: 'aguardando', categoria: 'adulto' };
+  for (const k of ['nome', 'lado', 'confirmacao', 'grupo', 'categoria', 'genero', 'convite', 'numeracao_pe', 'mesa', 'telefone', 'observacao']) formC[k].value = v[k] || '';
+  for (const k of ['padrinho', 'essencial', 'mora_fora']) formC[k].checked = Boolean(v[k]);
+  dlgC.showModal(); formC.nome.focus();
+}
+document.getElementById('btnCancelarConv').addEventListener('click', () => dlgC.close());
+formC.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (!formC.nome.value.trim()) { erroC.textContent = t('cv_e_nome'); erroC.hidden = false; return; }
+  const convidado = { id: convEd ? convEd.id : undefined };
+  for (const k of ['nome', 'lado', 'confirmacao', 'grupo', 'categoria', 'genero', 'convite', 'numeracao_pe', 'mesa', 'telefone', 'observacao']) convidado[k] = formC[k].value;
+  for (const k of ['padrinho', 'essencial', 'mora_fora']) convidado[k] = formC[k].checked;
+  const btn = document.getElementById('btnSalvarConv'); btn.disabled = true;
+  try { await enviarConv({ op: 'salvar', convidado }); dlgC.close(); toast(t('cv_salvo')); }
+  catch (x) { erroC.textContent = x.message; erroC.hidden = false; } finally { btn.disabled = false; }
+});
+document.getElementById('btnApagarConv').addEventListener('click', () => { document.getElementById('zonaMotivoConv').hidden = false; formC.motivo.focus(); });
+document.getElementById('btnConfirmarApagarConv').addEventListener('click', async (e) => {
+  const motivo = formC.motivo.value.trim();
+  if (motivo.length < 5) { erroC.textContent = t('e_motivo'); erroC.hidden = false; formC.motivo.focus(); return; }
+  e.currentTarget.disabled = true;
+  try { await enviarConv({ op: 'apagar', id: convEd.id, motivo }); dlgC.close(); toast(t('cv_apagado')); }
+  catch (x) { erroC.textContent = x.message; erroC.hidden = false; } finally { e.currentTarget.disabled = false; }
+});
+const dlgCo = document.getElementById('dlgColar'); const formCo = document.getElementById('formColar'); const erroCo = document.getElementById('erroColar');
+document.getElementById('btnCancelarColar').addEventListener('click', () => dlgCo.close());
+formCo.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (!formCo.texto.value.trim()) { erroCo.textContent = t('cv_colar_vazio'); erroCo.hidden = false; return; }
+  const btn = document.getElementById('btnEnviarColar'); btn.disabled = true; btn.textContent = t('enviando');
+  try { const d = await enviarConv({ op: 'importar', texto: formCo.texto.value }); dlgCo.close(); toast(t('cv_colado', { a: d.importacao.incluidos, b: d.importacao.atualizados })); }
+  catch (x) { erroCo.textContent = x.message; erroCo.hidden = false; } finally { btn.disabled = false; btn.textContent = t('cv_colar_btn'); }
+});
+
 // ---------------- janela "Enviar pagamento" ----------------
 const dlg = document.getElementById('dlgPag'); const formPag = document.getElementById('formPag'); const erroPag = document.getElementById('erroPag');
 let fornPag = null;
@@ -420,6 +582,10 @@ conteudo.addEventListener('click', (e) => {
   const fl = e.target.closest('[data-filtro]'); if (fl) { filtro = fl.dataset.filtro; desenhar(); return; }
   const vs = e.target.closest('[data-visao]'); if (vs) { visao = vs.dataset.visao; try { localStorage.setItem('lotus-visao', visao); } catch {} desenhar(); return; }
   const pg = e.target.closest('[data-pagar]'); if (pg) { abrirPagamento(pg.dataset.pagar); return; }
+  const fc = e.target.closest('[data-filtro-conv]'); if (fc) { filtroConv = fc.dataset.filtroConv; desenhar(); return; }
+  if (e.target.closest('[data-novo-conv]')) { abrirConv(null); return; }
+  if (e.target.closest('[data-colar-conv]')) { formCo.reset(); erroCo.hidden = true; dlgCo.showModal(); return; }
+  const ec = e.target.closest('[data-editar-conv]'); if (ec) { abrirConv(D.convidados.lista.find((c) => c.id === ec.dataset.editarConv)); return; }
   if (e.target.closest('[data-nova-tarefa]')) { abrirTarefa(null); return; }
   const et = e.target.closest('[data-editar-tarefa]');
   if (et) { const it = Acomp.itensDoCronograma(D.cronograma).find((x) => x.chave === et.dataset.editarTarefa); if (it) abrirTarefa(it); return; }
@@ -428,7 +594,14 @@ conteudo.addEventListener('click', (e) => {
 });
 conteudo.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[data-abrir]')) { e.preventDefault(); e.target.click(); } });
 conteudo.addEventListener('toggle', (e) => { const d = e.target.closest('details[data-sec]'); if (d) { d.open ? abertos.add(d.dataset.sec) : abertos.delete(d.dataset.sec); } }, true);
-conteudo.addEventListener('change', (e) => {
+conteudo.addEventListener('input', (e) => { if (e.target.id === 'buscaConv') filtrarBusca(); });
+conteudo.addEventListener('change', async (e) => {
+  if (e.target.matches('[data-confirma]')) {
+    const sel = e.target; sel.disabled = true;
+    try { await enviarConv({ op: 'confirmacao', id: sel.dataset.confirma, confirmacao: sel.value }); toast(t('salvo')); }
+    catch (x) { toast(x.message); sel.disabled = false; }
+    return;
+  }
   const li = e.target.closest && e.target.closest('.tarefa'); if (!li) return;
   if (e.target.matches('[data-st]')) salvarTarefa(li, { status: e.target.value });
   else if (e.target.matches('[data-obs]')) salvarTarefa(li, { obs: e.target.value });

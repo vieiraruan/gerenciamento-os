@@ -130,6 +130,11 @@ function gerarPainel(d) {
   .fl span { color:var(--suave); }
   .chegou { margin-left:auto; font-size:15px; display:flex; align-items:center; gap:6px; }
   .chegou input { width:24px; height:24px; accent-color:var(--ok); }
+  .conv { display:flex; align-items:center; gap:10px; background:#fff; border:1px solid var(--borda); border-radius:12px; padding:10px 12px; margin-bottom:6px; }
+  .conv.chegou-ok { border-color:var(--ok); background:#f2f8f4; }
+  .conv .cn { flex:1; min-width:0; } .conv .cn b { display:block; } .conv .cn span { font-size:13px; color:#6f625d; }
+  .conv .mesa { font-size:13px; font-weight:700; color:#824634; white-space:nowrap; }
+  .conv-tot { font-size:14px; color:#6f625d; margin:0 0 8px; }
   input.busca { width:100%; font:inherit; padding:10px 12px; border:1px solid var(--borda); border-radius:12px; margin-bottom:6px; }
   .rodape { color:var(--suave); font-size:12px; text-align:center; margin-top:20px; }
   .rodape button { font:inherit; font-size:12px; color:var(--marca); background:none; border:1px solid var(--borda); border-radius:8px; padding:4px 10px; }
@@ -151,6 +156,7 @@ function gerarPainel(d) {
     ${d.padrao ? '<button data-s="cortejo">Cortejo</button>' : ''}
     <button data-s="festa">Festa</button>
     <button data-s="forn">Fornecedores</button>
+    ${d.tem_convidados ? '<button data-s="conv">Convidados</button>' : ''}
     <button data-s="mont">Montagem</button>
     ${d.tem_posterior ? '<button data-s="outros">Outros dias</button>' : ''}
     <button data-s="info">Informações</button>
@@ -183,6 +189,14 @@ function gerarPainel(d) {
     <input class="busca" id="busca" placeholder="Buscar fornecedor, serviço ou responsável…">
     ${cartoes}
   </section>
+  ${d.tem_convidados ? `<section id="conv">
+    <p class="conv-tot">${esc(d.convidados_txt)} · <b id="chegaram">0</b> chegaram</p>
+    <input class="busca" id="buscaConv" placeholder="Buscar convidado ou mesa…">
+    ${d.convidados_lista.map((c) => `<div class="conv" data-busca="${esc(`${c.nome} ${c.mesa} ${c.lado}`.toLowerCase())}">
+      <div class="cn"><b>${esc(c.nome)}</b><span>${[c.lado, c.confirmado ? 'confirmado' : 'sem resposta', c.detalhes].filter(Boolean).map(esc).join(' · ')}</span></div>
+      ${c.mesa ? `<div class="mesa">Mesa ${esc(c.mesa)}</div>` : ''}
+      <label class="chegou"><input type="checkbox" data-k="g-${esc(c.id)}"> chegou</label></div>`).join('')}
+  </section>` : ''}
   <section id="mont">
     ${d.tem_vespera ? `<h2>Véspera – ${esc(d.data_vespera)}${d.inicio_montagem_vespera ? ` · início ${esc(d.inicio_montagem_vespera)}` : ''}</h2>
     <ul class="lista">${listaMontagem(d.montagem_vespera, 'mv')}</ul>` : ''}
@@ -222,11 +236,12 @@ function gerarPainel(d) {
     caixas.forEach(function (c) {
       c.checked = !!estado[c.dataset.k];
       var li = c.closest('.it'); if (li) li.classList.toggle('feito', c.checked);
-      var fo = c.closest('.forn'); if (fo) fo.classList.toggle('chegou-ok', c.checked);
+      var fo = c.closest('.forn, .conv'); if (fo) fo.classList.toggle('chegou-ok', c.checked);
     });
     var tot = document.querySelectorAll('#crono input[data-k]').length;
     var ok = document.querySelectorAll('#crono input[data-k]:checked').length;
     document.getElementById('prog').textContent = ok + ' de ' + tot + ' concluídos';
+    var ch = document.getElementById('chegaram'); if (ch) ch.textContent = document.querySelectorAll('#conv input[data-k]:checked').length + ' de ' + document.querySelectorAll('#conv input[data-k]').length;
     atualizarProximo();
   }
   caixas.forEach(function (c) { c.addEventListener('change', function () { estado[c.dataset.k] = c.checked; salvar(); aplicar(); }); });
@@ -241,7 +256,13 @@ function gerarPainel(d) {
   var busca = document.getElementById('busca');
   if (busca) busca.addEventListener('input', function () {
     var q = busca.value.trim().toLowerCase();
-    document.querySelectorAll('.forn').forEach(function (f) { f.style.display = !q || f.dataset.busca.indexOf(q) >= 0 ? '' : 'none'; });
+    document.querySelectorAll('#forn .forn').forEach(function (f) { f.style.display = !q || f.dataset.busca.indexOf(q) >= 0 ? '' : 'none'; });
+  });
+  var buscaConv = document.getElementById('buscaConv');
+  var semAcento = function (t) { return t.normalize ? t.normalize('NFD').replace(/[\u0300-\u036f]/g, '') : t; };
+  if (buscaConv) buscaConv.addEventListener('input', function () {
+    var q = semAcento(buscaConv.value.trim().toLowerCase());
+    document.querySelectorAll('#conv .conv').forEach(function (f) { f.style.display = !q || semAcento(f.dataset.busca).indexOf(q) >= 0 ? '' : 'none'; });
   });
   function hojeEhOEvento() {
     var d = new Date(), p = function (n) { return (n < 10 ? '0' : '') + n; };

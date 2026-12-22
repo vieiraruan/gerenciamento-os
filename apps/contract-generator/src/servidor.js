@@ -47,6 +47,8 @@ const { gerarRelatorioIR } = require('./relatorioIR');
 const { criarAuth } = require('./auth');
 const planilhaGoogle = require('./planilhaGoogle');
 const pedidos = require('./pedidos');
+const conv = require('./convidados');
+const os = require('os');
 
 const RAIZ = path.resolve(__dirname, '..');
 const args = process.argv.slice(2);
@@ -801,6 +803,178 @@ function salvarDadosCasal(pedidoArquivo, corpo) {
 }
 
 /** Casal do acesso: o casal só vê o próprio evento; admin/equipe escolhem pelo endereço (prévia). */
+// ---------------------------------------------------------------------------
+// Lista de convidados (área do casal › Convidados)
+// ---------------------------------------------------------------------------
+const dataDoEvento = (campos) => { try { return campos.evento_data ? parseData(campos.evento_data) : null; } catch { return null; } };
+const ehCasal = (u) => Boolean(u && u.papel === 'casal');
+
+function convidadosDoCasal(arquivo, campos, equipe = true) {
+  const { convidados: lista, atualizado_em } = conv.carregar(DADOS, arquivo);
+  const pz = conv.prazo(dataDoEvento(campos));
+  return {
+    lista: conv.ordenar(lista), resumo: conv.resumo(lista, campos.convidados), lados: conv.ladosDoCasal(campos.evento_nomes),
+    prazo: pz, pode_editar: equipe || pz.aberta, limite: conv.LIMITE, atualizado_em, opcoes: conv.OPCOES,
+  };
+}
+
+const resumoConvidado = (c) => (c ? { nome: c.nome, confirmacao: c.confirmacao, lado: c.lado, grupo: c.grupo, categoria: c.categoria, mesa: c.mesa || '' } : undefined);
+
+/** Incluir, editar, confirmar, apagar (com motivo) ou colar da planilha. O casal só mexe até o fim da antevéspera. */
+function operarConvidados(pedidoArquivo, corpo, usuario) {
+  const { arquivo, campos } = contratoDe(pedidoArquivo);
+  const lang = idiomas.valido(corpo.idioma) || 'pt';
+  const doCasal = ehCasal(usuario);
+  if (doCasal && !conv.prazo(dataDoEvento(campos)).aberta) throw new Error(idiomas.t(lang, 'conv.fechada'));
+  const lista = conv.carregar(DADOS, arquivo).convidados.map((c) => ({ ...c }));
+  const casal = `${campos.numero_os || ''} · ${campos.evento_nomes || ''}`;
+  const agora = new Date().toISOString();
+  const marca = doCasal ? { editado_por: 'casal' } : { editado_por: 'equipe' };
+  const achar = (id) => { const x = lista.find((c) => c.id === String(id || '')); if (!x) throw new Error(idiomas.t(lang, 'conv.nao_achado')); return x; };
+  const op = corpo.op || 'salvar';
+  let resultado = {};
+  if (op === 'salvar') {
+    const dados = corpo.convidado || {};
+    if (!String(dados.nome || '').trim()) throw new Error(idiomas.t(lang, 'conv.nome'));
+    if (dados.id) {
+      const x = achar(dados.id); const antes = resumoConvidado(x);
+      Object.assign(x, conv.normalizar(dados, x), { atualizado_em: agora, ...marca });
+      anotar({ acao: 'convidados:editar', casal, resumo: `Convidado alterado: ${x.nome}`, antes, depois: resumoConvidado(x), dados: { op } });
+    } else {
+      if (lista.length >= conv.LIMITE) throw new Error(idiomas.t(lang, 'conv.limite'));
+      const c = { id: conv.novoId(), ...conv.normalizar(dados), criado_por: doCasal ? 'casal' : 'equipe', criado_em: agora };
+      lista.push(c);
+      anotar({ acao: 'convidados:incluir', casal, resumo: `Convidado incluído: ${c.nome}`, depois: resumoConvidado(c), dados: { op } });
+    }
+  } else if (op === 'confirmacao') {
+    const x = achar(corpo.id); const antes = resumoConvidado(x);
+    Object.assign(x, conv.normalizar({ confirmacao: corpo.confirmacao }, x), { atualizado_em: agora, ...marca });
+    anotar({ acao: 'convidados:confirmacao', casal, resumo: `Confirmação de ${x.nome}: ${conv.ROTULO.confirmacao[x.confirmacao]}`, antes, depois: resumoConvidado(x), dados: { op } });
+  } else if (op === 'apagar') {
+    const x = achar(corpo.id);
+    const motivo = motivoObrigatorio(corpo.motivo);
+    lista.splice(lista.indexOf(x), 1);
+    anotar({ acao: 'convidados:apagar', casal, resumo: `Convidado retirado da lista: ${x.nome}. Motivo: ${motivo}`, antes: resumoConvidado(x), dados: { op } });
+  } else if (op === 'importar') {
+    let lidos;
+    try { lidos = conv.lerColado(corpo.texto, conv.ladosDoCasal(campos.evento_nomes)).convidados; } catch { throw new Error(idiomas.t(lang, 'conv.sem_nome')); }
+    if (!lidos.length) throw new Error(idiomas.t(lang, 'conv.nada'));
+    if (lista.length + lidos.length > conv.LIMITE * 2) throw new Error(idiomas.t(lang, 'conv.limite'));
+    try { resultado = conv.juntar(lista, lidos, doCasal ? 'casal' : 'equipe'); } catch { throw new Error(idiomas.t(lang, 'conv.limite')); }
+    anotar({ acao: 'convidados:importar', casal, resumo: `Convidados colados da planilha: ${resultado.incluidos} novos, ${resultado.atualizados} atualizados`, dados: { op, linhas: lidos.length } });
+  } else throw new Error('Operação inválida.');
+  conv.gravar(DADOS, arquivo, lista);
+  return resultado;
+}
+
+const listaParaChecklist = (arquivo, campos) => ({ lista: conv.carregar(DADOS, arquivo).convidados, lados: conv.ladosDoCasal(campos.evento_nomes), limite: campos.convidados });
+
+// ---------------------------------------------------------------------------
+// Geração automática: checklist do evento 7 dias antes e lista final de convidados na véspera
+// ---------------------------------------------------------------------------
+// Estado em _DADOS DO SISTEMA/automaticos/estado.json (por contrato + data do evento): cada etapa roda uma vez só,
+// mesmo com o Lotus aberto em mais de um lugar (servidor e PCs), e roda de novo se a data do evento mudar.
+const ARQ_AUTOMATICOS = () => path.join(DADOS, 'automaticos', 'estado.json');
+const DIAS_CHECKLIST = 7;
+const carimboArquivo = () => { const d = new Date(); const p = (x) => String(x).padStart(2, '0'); return ` (${p(d.getDate())}-${p(d.getMonth() + 1)}-${d.getFullYear()} ${p(d.getHours())}h${p(d.getMinutes())})`; };
+
+function gerarAutomatico(arquivoTxt, etapa) {
+  const { arquivo, campos, cliente } = contratoDe(arquivoTxt);
+  const { pasta } = acharPastaCasal(DIR_GERADOS, campos.numero_os, campos.evento_nomes);
+  const evento = ev.carregarEvento(DADOS, arquivo, campos, cliente);
+  const vertente = evento.vertente || (/^s/i.test(campos.destination || '') ? 'destination' : 'padrao');
+  const lista = listaParaChecklist(arquivo, campos);
+  const arquivos = [];
+  const ck = gravarChecklistEvento(campos, { ...evento, vertente }, pasta, { novaVersao: true, destination: vertente === 'destination', convidados: lista, forcar: true });
+  arquivos.push(...(ck.arquivos || []));
+  if (lista.lista.length) {
+    const nomes = String(campos.evento_nomes || 'casal').replace(/[\\/:*?"<>|]/g, '').trim();
+    const sufixo = etapa === 'vespera' ? ' (final)' : ' (7 dias antes)';
+    let alvo = path.join(pasta, `LISTA DE CONVIDADOS - ${nomes}${sufixo}.xlsx`);
+    if (fs.existsSync(alvo)) alvo = path.join(pasta, `LISTA DE CONVIDADOS - ${nomes}${sufixo}${carimboArquivo()}.xlsx`);
+    fs.mkdirSync(pasta, { recursive: true });
+    fs.writeFileSync(alvo, planilhaConvidados(arquivo, campos, etapa === 'vespera' ? 'LISTA FINAL DE CONVIDADOS' : 'LISTA DE CONVIDADOS'));
+    arquivos.push(alvo);
+  }
+  return { arquivo, campos, pasta, arquivos, pendencias: ck.pendencias || [], convidados: conv.resumo(lista.lista, campos.convidados) };
+}
+
+async function avisarAutomatico(r, etapa) {
+  const nomes = r.campos.evento_nomes || r.arquivo;
+  const quando = etapa === 'vespera' ? 'amanhã' : `em ${DIAS_CHECKLIST} dias`;
+  const c = r.convidados;
+  const linhas = [
+    `${nomes} (${r.campos.numero_os || ''}) — casamento ${quando}, ${r.campos.evento_data}.`,
+    etapa === 'vespera' ? 'Lista final de convidados e nova versão do checklist do evento gerados na pasta do casal.' : 'Checklist do evento gerado na pasta do casal.',
+    c.total ? `Convidados: ${c.convidados} na lista, ${c.confirmados} confirmados, ${c.aguardando} sem resposta.` : 'O casal ainda não preencheu a lista de convidados.',
+    r.pendencias.length ? `Falta preencher no checklist (${r.pendencias.length}): ${r.pendencias.slice(0, 6).join('; ')}${r.pendencias.length > 6 ? '…' : ''}` : 'Checklist sem pendências.',
+  ];
+  const link = `${URL_LOTUS}/checklist?contrato=${encodeURIComponent(r.arquivo)}`;
+  const titulo = etapa === 'vespera' ? `Véspera: ${nomes}` : `Checklist gerado: ${nomes}`;
+  const res = { aviso: await avisos.enviar(DADOS, { titulo, texto: linhas.join('\n'), link }).catch((e) => ({ erro: e.message })) };
+  if (emailAlertas()) {
+    const anexos = r.arquivos.filter((a) => /\.(docx|xlsx)$/i.test(a) && fs.statSync(a).size < 4e6).map((a) => ({
+      nome: path.basename(a), base64: fs.readFileSync(a).toString('base64'),
+      tipo: /xlsx$/i.test(a) ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    }));
+    const esc = (t) => String(t).replace(/[&<>]/g, (x) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[x]));
+    const html = `<div style="font-family:Arial,sans-serif;font-size:14px;color:#2b2220">${linhas.map((l) => `<p>${esc(l)}</p>`).join('')}<p><a href="${link}">Abrir no Lotus</a></p></div>`;
+    res.email = await planilhaGoogle.chamar(DADOS, 'email', { assunto: titulo, html, texto: `${linhas.join('\n')}\n${link}`, para: emailAlertas(), nome_remetente: 'Lotus', anexos })
+      .catch((e) => ({ erro: e.message }));
+  }
+  return res;
+}
+
+let AUTOMATICOS_RODANDO = false;
+async function rodarAutomaticos(hoje = new Date()) {
+  if (AUTOMATICOS_RODANDO) return [];
+  AUTOMATICOS_RODANDO = true;
+  const feitos = [];
+  try {
+    const h0 = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate());
+    for (const c of listarTxt(DADOS).filter((x) => x.campos.numero_os && x.campos.evento_data)) {
+      const data = dataDoEvento(c.campos); if (!data) continue;
+      const dias = Math.round((data - h0) / 864e5);
+      if (dias < 0 || dias > DIAS_CHECKLIST) continue;
+      // até a véspera: checklist da semana; na véspera (ou no dia, se o Lotus não abriu antes): lista final + checklist atualizado
+      const etapa = dias <= 1 ? 'vespera' : 'semana';
+      {
+        // relê o estado a cada passo: outro Lotus aberto (servidor ou outro PC) pode ter feito antes
+        const estado = lerJson(ARQ_AUTOMATICOS(), {});
+        const chave = `${c.arquivo}|${c.campos.evento_data}`;
+        const e = estado[chave] || {};
+        if (e[etapa]) continue;
+        e[etapa] = { em: new Date().toISOString(), por: os.hostname(), andamento: true };
+        estado[chave] = e;
+        fs.mkdirSync(path.dirname(ARQ_AUTOMATICOS()), { recursive: true });
+        fs.writeFileSync(ARQ_AUTOMATICOS(), JSON.stringify(estado, null, 2));
+        let r;
+        try {
+          r = gerarAutomatico(c.arquivo, etapa);
+          const av = await avisarAutomatico(r, etapa);
+          e[etapa] = { em: new Date().toISOString(), por: os.hostname(), arquivos: r.arquivos.map((a) => path.basename(a)), pendencias: r.pendencias.length, avisos: av };
+          registro.registrar(DADOS, { quem: 'Lotus (automático)', papel: 'sistema', acao: `automatico:${etapa}`, casal: `${c.campos.numero_os} · ${c.campos.evento_nomes || ''}`,
+            resumo: `${etapa === 'vespera' ? 'Véspera: lista final de convidados e checklist' : 'Checklist do evento (7 dias antes)'} gerado: ${r.arquivos.map((a) => path.basename(a)).join(', ')}` });
+          feitos.push({ arquivo: c.arquivo, etapa, arquivos: r.arquivos.map((a) => path.basename(a)), pendencias: r.pendencias.length });
+        } catch (err) {
+          e[etapa] = { em: new Date().toISOString(), por: os.hostname(), erro: err.message };
+          feitos.push({ arquivo: c.arquivo, etapa, erro: err.message });
+        }
+        const atual = lerJson(ARQ_AUTOMATICOS(), {});
+        atual[chave] = { ...(atual[chave] || {}), [etapa]: e[etapa] };
+        fs.writeFileSync(ARQ_AUTOMATICOS(), JSON.stringify(atual, null, 2));
+      }
+    }
+  } finally { AUTOMATICOS_RODANDO = false; }
+  return feitos;
+}
+
+/** Planilha .xlsx da lista (download e pasta do casal). */
+function planilhaConvidados(arquivo, campos, titulo) {
+  const lista = conv.carregar(DADOS, arquivo).convidados;
+  return conv.planilha(lista, { nomes: campos.evento_nomes || '', data: campos.evento_data || '', lados: conv.ladosDoCasal(campos.evento_nomes), titulo, limite: campos.convidados });
+}
+
 function casalDe(usuario, arquivoPedido) {
   const arq = usuario && usuario.papel === 'casal' ? usuario.casal : arquivoPedido;
   if (!arq) throw new Error('Nenhum casal ligado a este acesso.');
@@ -808,7 +982,7 @@ function casalDe(usuario, arquivoPedido) {
 }
 
 /** Tudo o que o casal vê na área do casal: preparativos (editáveis) e fornecedores/pagamentos (só leitura). */
-function meuEvento(pedidoArquivo, { carregarFin = null, admin = false, idioma = 'pt' } = {}) {
+function meuEvento(pedidoArquivo, { carregarFin = null, admin = false, idioma = 'pt', equipe = true } = {}) {
   const lang = idiomas.valido(idioma) || 'pt';
   const tr = (txt) => idiomas.tarefa(txt, lang);
   const { arquivo, campos, cliente, cliente2 } = contratoDe(pedidoArquivo);
@@ -857,6 +1031,7 @@ function meuEvento(pedidoArquivo, { carregarFin = null, admin = false, idioma = 
     totais: r ? r.totais : null,
     proximos: r ? r.proximos.slice(0, 6) : [],
     atrasados: r ? r.atrasados : [],
+    convidados: convidadosDoCasal(arquivo, campos, equipe),
   };
   if (admin) {
     const cat = pedidos.catalogo();
@@ -1185,13 +1360,24 @@ const rotas = {
   'GET /api/eu': (q, corpo, u) => ({ login: AUTH.ativo, email: u?.email || '', nome: u?.nome || '', papel: u?.papel || 'admin', casal: u?.casal || '', foto: u?.foto || '' }),
 
   // portal do casal: o próprio evento, cronograma e fornecedores (só leitura). Admin pode ver qualquer um (?arquivo=)
-  'GET /api/meu-evento': (q, corpo, u) => meuEvento(casalDe(u, q.get('arquivo')), { idioma: q.get('idioma') }),
+  'GET /api/meu-evento': (q, corpo, u) => meuEvento(casalDe(u, q.get('arquivo')), { idioma: q.get('idioma'), equipe: !ehCasal(u) }),
+  // lista de convidados: o casal monta (até a antevéspera); a equipe mexe sempre
+  'POST /api/meu-evento/convidados': (q, corpo, u) => {
+    const arquivo = casalDe(u, corpo.arquivo);
+    const r = operarConvidados(arquivo, corpo, u);
+    return { ...meuEvento(arquivo, { idioma: corpo.idioma || q.get('idioma'), equipe: !ehCasal(u) }), importacao: r };
+  },
+  // geração automática do checklist (7 dias antes) e da lista final (véspera): roda sozinha de hora em hora; admin pode forçar
+  'POST /api/automaticos/rodar': async (q, corpo) => {
+    const hoje = process.env.LOTUS_TESTE === '1' && corpo.hoje ? parseData(corpo.hoje) : new Date();
+    return { feitos: await rodarAutomaticos(hoje) };
+  },
   // o casal marca as atividades dos preparativos (situação e observação)
   'POST /api/meu-evento/tarefa': (q, corpo, u) => {
     const arquivo = casalDe(u, corpo.arquivo);
     if (corpo.status !== undefined && !STATUS_TAREFA.includes(corpo.status)) throw new Error('Situação inválida.');
     marcarTarefa(arquivo, { chave: corpo.chave, status: corpo.status, obs: corpo.obs, status_atual: corpo.status_atual }, u);
-    return meuEvento(arquivo, { idioma: corpo.idioma || q.get('idioma') });
+    return meuEvento(arquivo, { idioma: corpo.idioma || q.get('idioma'), equipe: !ehCasal(u) });
   },
 
   // tarefas próprias: o casal cria as suas (e edita/apaga só as dele); a equipe, todas as criadas no Lotus
@@ -1199,7 +1385,7 @@ const rotas = {
     const arquivo = casalDe(u, corpo.arquivo);
     if (corpo.status !== undefined && !STATUS_TAREFA.includes(corpo.status)) throw new Error('Situação inválida.');
     tarefaPropria(arquivo, corpo, u);
-    return meuEvento(arquivo, { idioma: corpo.idioma || q.get('idioma') });
+    return meuEvento(arquivo, { idioma: corpo.idioma || q.get('idioma'), equipe: !ehCasal(u) });
   },
 
   // usuários do Lotus online (só admin)
@@ -1497,7 +1683,7 @@ const rotas = {
     const opc = { novaVersao: Boolean(corpo.novaVersao), destination: vertente === 'destination' };
     const r = corpo.tipo === 'cronograma'
       ? gravarChecklist(montarChecklist(campos, vertente, undefined, evento), pasta, opc)
-      : gravarChecklistEvento(campos, { ...evento, vertente }, pasta, opc);
+      : gravarChecklistEvento(campos, { ...evento, vertente }, pasta, { ...opc, convidados: listaParaChecklist(arquivo, campos) });
     return { ...r, pasta };
   },
 
@@ -1526,7 +1712,8 @@ const ROTULOS = {
   '/api/evento/importar': 'Dados do evento importados da planilha', '/api/checklist/gerar': 'Checklist do dia gerado',
   '/api/pedidos/acao': 'Pedido do site atualizado', '/api/avisos': 'Avisos no celular configurados', '/api/gestao/relatorio-ir': 'Relatório do IR gerado',
   '/api/financeiro/escrever-planilha': 'Planilha do casal reescrita com o financeiro do Lotus', '/api/meu-evento/tarefa': 'Atividade atualizada pelo casal', '/api/meu-evento/tarefa-propria': 'Tarefa própria (criada no Lotus)', '/api/casais/dados': 'Dados do casal', '/api/agenda/bloqueio': 'Agenda',
-  '/api/meu-evento/pagamento': 'Pagamento enviado pelo casal',
+  '/api/meu-evento/pagamento': 'Pagamento enviado pelo casal', '/api/meu-evento/convidados': 'Lista de convidados',
+  '/api/automaticos/rodar': 'Geração automática (checklist e lista de convidados)',
 };
 function registrarAlteracao(req, res, url, ctx) {
   if (req.method !== 'POST' || res.statusCode >= 400 || !url.pathname.startsWith('/api/') || NAO_REGISTRAR.test(url.pathname)) return;
@@ -1631,6 +1818,14 @@ async function atender(req, res, url) {
       res.writeHead(200, { 'Content-Type': 'application/pdf', 'Content-Length': r.conteudo.length, 'Content-Disposition': disposicao(r.nome), 'Cache-Control': 'private, no-store' });
       return res.end(r.conteudo);
     }
+    if (req.method === 'GET' && url.pathname === '/api/meu-evento/convidados.xlsx') {
+      let c;
+      try { c = contratoDe(casalDe(req.usuario, url.searchParams.get('arquivo'))); } catch (e) { return responder(res, 400, { erro: e.message }); }
+      const buf = planilhaConvidados(c.arquivo, c.campos);
+      const nome = `Lista de convidados - ${String(c.campos.evento_nomes || 'casal').replace(/[\\/:*?"<>|]/g, '')}.xlsx`;
+      res.writeHead(200, { 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Content-Length': buf.length, 'Content-Disposition': disposicao(nome), 'Cache-Control': 'private, no-store' });
+      return res.end(buf);
+    }
     if (req.method === 'GET' && url.pathname === '/api/pedidos/pdf') {
       const p = pedidos.carregar(DADOS, url.searchParams.get('id'));
       if (!p) return responder(res, 404, { erro: 'Pedido não encontrado.' });
@@ -1676,6 +1871,13 @@ if (!['127.0.0.1', 'localhost', '::1'].includes(HOST) && !AUTH.ativo) {
 }
 servidor.listen(PORTA, HOST, () => {
   const endereco = `http://localhost:${PORTA}`;
+  // checklist 7 dias antes e lista final na véspera: 1 minuto depois de abrir e depois de hora em hora
+  if (process.env.LOTUS_AUTOMATICOS !== '0') {
+    const rodar = () => rodarAutomaticos().then((f) => { if (f.length) console.log(`Automático: ${f.map((x) => `${x.etapa} ${x.arquivo}${x.erro ? ` (erro: ${x.erro})` : ''}`).join('; ')}`); })
+      .catch((e) => console.log(`Automático: ${e.message}`));
+    setTimeout(rodar, 60e3).unref();
+    setInterval(rodar, 3600e3).unref();
+  }
   console.log('Lotus — sistema de gestão da Tayná Alves Assessoria');
   renomearAtalho();
   console.log(`  Aplicativo: ${endereco}`);
