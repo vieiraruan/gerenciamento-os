@@ -31,8 +31,8 @@ sudo systemctl enable --now lotus-imagens
 [ -f "$AQUI/.env" ] || { echo "Falta $AQUI/.env (modelo: .env.exemplo)."; exit 1; }
 chmod 600 "$AQUI/.env"
 cd "$AQUI"
-docker compose build --pull
-docker compose up -d
+LOTUS_VERSAO=$(git -C "$REPO" rev-parse HEAD) docker compose build --pull
+LOTUS_VERSAO=$(git -C "$REPO" rev-parse HEAD) docker compose up -d
 sleep 5
 docker compose ps
 
@@ -41,3 +41,6 @@ sudo install -m 644 "$AQUI/lotus-vigia.service" /etc/systemd/system/lotus-vigia.
 sudo install -m 644 "$AQUI/lotus-vigia.timer" /etc/systemd/system/lotus-vigia.timer
 sudo systemctl daemon-reload
 sudo systemctl enable --now lotus-vigia.timer
+
+# Atualização automática: o servidor procura versão nova no GitHub a cada 5 minutos e publica sozinho
+sudo bash "$AQUI/ativar-auto-atualizacao.sh"

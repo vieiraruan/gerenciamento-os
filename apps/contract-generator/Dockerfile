@@ -21,6 +21,9 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force
 COPY . .
+# versão (commit) que está no ar: o /saude mostra e a atualização automática confere
+ARG LOTUS_VERSAO=""
+ENV LOTUS_VERSAO=$LOTUS_VERSAO
 
 USER node
 EXPOSE 3210

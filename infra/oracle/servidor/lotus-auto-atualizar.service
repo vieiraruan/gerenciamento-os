@@ -1,0 +1,9 @@
+[Unit]
+Description=Lotus - atualização automática pelo GitHub
+After=docker.service network-online.target lotus-drive.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/opt/lotus/gerenciamento-os/infra/oracle/servidor/auto-atualizar.sh
+TimeoutStartSec=1800

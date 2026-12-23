@@ -502,7 +502,7 @@ function versaoNoDisco() {
     try { return fs.readFileSync(path.join(git, ref), 'utf8').trim().slice(0, 40); } catch { /* ref empacotada */ }
     const linha = fs.readFileSync(path.join(git, 'packed-refs'), 'utf8').split('\n').find((l) => l.endsWith(` ${ref}`));
     return linha ? linha.slice(0, 40) : '';
-  } catch { return ''; }
+  } catch { return String(process.env.LOTUS_VERSAO || '').slice(0, 40); } // servidor: imagem sem .git, versão vem do build
 }
 const VERSAO = versaoNoDisco();
 

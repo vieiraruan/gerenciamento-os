@@ -2,7 +2,10 @@
 # A pasta CONTRATOS do Google Drive da empresa chega por /srv/drive (rclone, serviço lotus-drive no host).
 services:
   lotus:
-    build: ../../../apps/contract-generator
+    build:
+      context: ../../../apps/contract-generator
+      args:
+        LOTUS_VERSAO: ${LOTUS_VERSAO:-}      # commit em produção (auto-atualizar.sh / atualizar.sh)
     image: lotus:atual
     restart: unless-stopped
     env_file: .env                     # segredos: só no servidor, nunca no git (modelo: .env.exemplo)
