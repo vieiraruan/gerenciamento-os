@@ -6,7 +6,7 @@ Decisão de 08/11/2026: o teste gratuito da conta acabou e a Oracle apagou o clu
 | Recurso | Nome |
 |---|---|
 | Rede | VCN `pmi-vcn`, sub-rede pública `lotus-publica` (10.0.10.0/24), gateway `lotus-igw`, rotas `lotus-rotas` |
-| Firewall | NSG `lotus-firewall`: 80 e 443 abertas; 22 só do IP do PC do Ruan. Em 23/12/2026 a porta 22 também foi aberta para `0.0.0.0/0` na security list da sub-rede (o IP de casa muda; o acesso continua só por chave + fail2ban) |
+| Firewall | NSG `lotus-firewall`: 80, 443 e 22 abertas para `0.0.0.0/0` (desde 23/12/2026; antes a 22 era só do IP do PC do Ruan e travou quando o IP de casa mudou). O acesso continua só por chave + fail2ban |
 | Máquina | `lotus-servidor`, VM.Standard.A1.Flex, disco 50 GB, `cloud-init.yaml` |
 | IP fixo | IP reservado `lotus-ip` (159.112.176.211) |
 | Acesso | `ssh -i ~/.ssh/lotus_oci ubuntu@<ip>` (só chave; senha desligada) |
