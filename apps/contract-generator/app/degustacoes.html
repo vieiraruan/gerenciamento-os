@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Degustações · Lotus</title>
+<link rel="icon" type="image/png" href="/marca/icone.png">
+<style>
+  :root { --marca: #824634; --marca-2: #a8705c; --fundo: #f8f3ef; --borda: #eadcd4; --texto: #2b2220; --suave: #6f625d; --ok: #2f7a4f; --erro: #b3261e; --aviso: #8a5a00; }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; font: 15px/1.45 "Segoe UI", system-ui, -apple-system, sans-serif; color: var(--texto); background: var(--fundo); }
+  header { background: #fffdfb; color: var(--marca); padding: 8px 24px; display: flex; align-items: center; gap: 18px; border-bottom: 1px solid var(--borda); }
+  header img { height: 52px; } header h1 { font-size: 18px; margin: 0; font-weight: 600; } header .esp { flex: 1; }
+  header a.voltar { color: var(--marca); font-weight: 600; text-decoration: none; padding: 9px 12px; border-radius: 8px; white-space: nowrap; }
+  header select.seletor-idioma { width: auto; min-height: 36px; font: inherit; font-size: 13px; padding: 4px 8px; border: 1px solid var(--borda); border-radius: 8px; color: var(--marca); background: #fff; }
+  main { max-width: 1080px; margin: 0 auto; padding: 18px 20px 90px; }
+  h2 { font-size: 24px; margin: 0; color: var(--marca); font-weight: 600; line-height: 1.2; overflow-wrap: anywhere; }
+  .s { color: var(--suave); font-size: 13.5px; }
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; border: 1px solid var(--borda); background: #fff; color: var(--marca); border-radius: 10px; padding: 8px 14px; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; min-height: 42px; text-decoration: none; }
+  .btn:hover { border-color: var(--marca-2); } .btn.primario { background: var(--marca); border-color: var(--marca); color: #fff; } .btn.perigo { color: var(--erro); } .btn:disabled { opacity: .6; cursor: wait; }
+  button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible { outline: 3px solid var(--marca-2); outline-offset: 2px; }
+  input, select, textarea { font: inherit; border: 1px solid var(--borda); border-radius: 9px; padding: 8px 10px; background: #fff; color: var(--texto); width: 100%; min-height: 42px; }
+  .topo { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .acoes { display: flex; gap: 8px; flex-wrap: wrap; }
+  .badge { font-size: 12px; font-weight: 700; padding: 2px 9px; border-radius: 99px; background: #fff4dc; color: var(--aviso); white-space: nowrap; } .badge.ok { background: #e6f2ea; color: var(--ok); }
+
+  .lista { margin-top: 16px; background: #fff; border: 1px solid var(--borda); border-radius: 12px; }
+  .lista a { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; padding: 14px 18px; text-decoration: none; color: inherit; border-top: 1px solid var(--borda); align-items: center; }
+  .lista a:first-child { border-top: 0; } .lista a:hover { background: #fdf9f6; } .lista b { font-size: 16px; } .lista .s { grid-column: 1 / -1; }
+  .vazio { padding: 22px 18px; margin: 0; color: var(--suave); }
+
+  .quem { background: #fff; border: 1px solid var(--borda); border-radius: 12px; padding: 12px 16px; margin-top: 14px; }
+  .pess { display: flex; gap: 8px; overflow-x: auto; padding: 6px 3px; scrollbar-width: none; } .pess > * { flex: none; }
+  .pess button { border: 1px solid var(--borda); background: #fff; border-radius: 99px; padding: 6px 16px; font: inherit; font-weight: 600; min-height: 42px; cursor: pointer; color: var(--texto); }
+  .pess button[aria-pressed=true] { background: var(--marca); border-color: var(--marca); color: #fff; } .pess button.mais { color: var(--marca); border-style: dashed; }
+  .lk { border: 0; background: none; color: var(--marca); font: inherit; font-size: 13.5px; font-weight: 600; text-decoration: underline; cursor: pointer; padding: 10px 6px; min-height: 42px; }
+  .prog { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .abas { display: grid; grid-template-columns: 1fr 1fr; margin-top: 12px; position: sticky; top: 0; z-index: 6; background: var(--fundo); border-bottom: 1px solid var(--borda); }
+  .abas button { border: 0; border-bottom: 3px solid transparent; background: none; font: inherit; font-weight: 600; color: var(--suave); min-height: 48px; cursor: pointer; }
+  .abas button[aria-selected=true] { color: var(--marca); border-color: var(--marca); }
+  .nota { background: #fff4dc; color: #6b4600; border-radius: 10px; padding: 10px 14px; margin: 12px 0 0; font-size: 14px; }
+  .nota ul { margin: 4px 0 0; padding-left: 18px; }
+
+  .cat { margin-top: 24px; } .cat h3 { margin: 0; font-size: 19px; color: var(--marca); font-weight: 600; }
+  .cab { display: flex; justify-content: space-between; align-items: baseline; gap: 2px 14px; flex-wrap: wrap; border-bottom: 2px solid var(--marca); padding-bottom: 7px; }
+  .ct { font-size: 13.5px; color: var(--suave); } .ct.passou { color: var(--erro); font-weight: 700; } .ct.cheio { color: var(--ok); font-weight: 600; }
+  .grade { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 32px; }
+  .prato { padding: 14px 0; border-bottom: 1px solid var(--borda); min-width: 0; }
+  .pt { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 12px; align-items: center; }
+  .foto { width: 64px; height: 52px; border: 1px dashed var(--marca-2); border-radius: 9px; background: #fff; padding: 0; min-height: 0; cursor: pointer; color: var(--marca); overflow: hidden; display: grid; place-items: center; }
+  .foto img { width: 100%; height: 100%; object-fit: cover; display: block; } .foto:has(img) { border-style: solid; border-color: var(--borda); } .foto svg { width: 24px; }
+  .foto:disabled { cursor: default; opacity: .5; }
+  .nome { font-weight: 600; font-size: 15.5px; line-height: 1.3; overflow-wrap: anywhere; }
+  .linha { display: flex; justify-content: space-between; align-items: center; margin-top: 6px; }
+  .est { display: flex; margin-left: -6px; } .est button { width: 41px; height: 44px; min-height: 0; border: 0; background: none; padding: 0; display: grid; place-items: center; cursor: pointer; border-radius: 8px; }
+  .est svg { width: 28px; fill: none; stroke: var(--marca); stroke-width: 1.5; } .est .on svg { fill: var(--marca); }
+  .esc { display: flex; gap: 8px; } .esc button { width: 45px; height: 44px; min-height: 0; border: 1.5px solid var(--borda); border-radius: 99px; background: #fff; display: grid; place-items: center; padding: 0; cursor: pointer; }
+  .esc svg { width: 21px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+  .esc .y { color: var(--ok); } .esc .x { color: var(--erro); } .esc .y[aria-pressed=true] { background: var(--ok); border-color: var(--ok); color: #fff; } .esc .x[aria-pressed=true] { background: var(--erro); border-color: var(--erro); color: #fff; }
+  .prato input { border: 0; border-bottom: 1px solid var(--borda); border-radius: 0; background: none; padding: 4px 0; margin-top: 4px; }
+  .travado .est button, .travado .esc button { cursor: default; }
+
+  .res { padding: 13px 0; border-bottom: 1px solid var(--borda); min-width: 0; }
+  .rt { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 12px; align-items: baseline; } .rt strong { font-size: 21px; color: var(--marca); font-variant-numeric: tabular-nums; }
+  .res .barra { height: 7px; border-radius: 9px; background: #f1e7e1; margin: 6px 0; } .res .barra i { display: block; height: 100%; border-radius: 9px; background: var(--marca-2); }
+  .res p { margin: 3px 0 0; font-size: 14px; color: var(--suave); overflow-wrap: anywhere; } .res .sit { font-size: 13px; font-weight: 700; } .res .sit.sim { color: var(--ok); } .res .sit.nao { color: var(--erro); }
+  .salvo { margin-top: 22px; text-align: center; }
+
+  dialog { border: 0; border-radius: 16px; padding: 0; width: min(620px, calc(100vw - 16px)); max-height: calc(100dvh - 16px); box-shadow: 0 20px 60px rgba(0,0,0,.25); color: var(--texto); }
+  dialog::backdrop { background: rgba(43,34,32,.45); }
+  dialog form { padding: 18px; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; } dialog h3 { margin: 0; color: var(--marca); font-size: 18px; }
+  dialog form > :is(h3, .largo, .erro, .bts) { grid-column: 1 / -1; } dialog label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; font-weight: 600; min-width: 0; }
+  dialog label.chk { flex-direction: row; align-items: center; gap: 8px; font-weight: 500; font-size: 14px; } .chk input { width: 20px; height: 20px; min-height: 0; accent-color: var(--marca); }
+  dialog textarea { min-height: 240px; resize: vertical; } .erro { color: var(--erro); font-weight: 600; margin: 0; font-size: 14px; } .bts { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+  #dlgFoto img { display: block; width: 100%; max-height: 65dvh; object-fit: contain; background: #2b2220; } #dlgFoto .bts { padding: 12px; }
+  .toast { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); background: #2b2220; color: #fff; padding: 10px 16px; border-radius: 10px; font-size: 14px; z-index: 50; width: max-content; max-width: calc(100vw - 32px); }
+  @media (max-width: 760px) { main { padding: 14px 12px 80px !important; } .grade { grid-template-columns: minmax(0, 1fr); } header { position: static !important; } dialog form { grid-template-columns: 1fr; } }
+</style>
+<link rel="stylesheet" href="/movel.css"><script src="/movel.js" defer></script><script src="/motivo.js" defer></script>
+<script src="/local.js"></script><script src="/idioma.js"></script>
+</head>
+<body>
+<header><img src="/marca/logo.png" alt="Tayná Alves Assessoria e Produção"><h1 id="tit"></h1><div class="esp"></div><span id="idiomaSel"></span><a class="voltar" id="voltar" href="/"></a></header>
+<main id="tela" aria-live="off"></main>
+
+<dialog id="dlg" aria-labelledby="dlgTit"><form method="dialog" id="form">
+  <h3 id="dlgTit"></h3>
+  <label class="largo" id="lCasal">Casal<select name="arquivo" id="fCasal"></select></label>
+  <label>Buffet<input name="buffet" id="fBuffet" maxlength="100" required autocomplete="off"></label>
+  <label>Data da degustação<input name="data" id="fData" type="date" required></label>
+  <label class="largo" id="lUsar">Usar um cardápio guardado<select id="fUsar"></select></label>
+  <label class="largo">Cardápio<textarea name="texto" id="fTexto" required spellcheck="false" placeholder="Entradas frias (escolher até 3)&#10;- Prato 1&#10;- Prato 2&#10;&#10;Mini empratado frio (não entra na escolha)&#10;- Prato 3"></textarea></label>
+  <p class="s largo" style="margin:0">Cole o cardápio do buffet: uma linha para a categoria, com a regra entre parênteses, e um prato por linha. Regras: <b>(escolher até 3)</b>, <b>(escolher 5)</b> ou <b>(não entra na escolha)</b>. Sem regra, não há limite.</p>
+  <label class="chk largo"><input type="checkbox" name="guardar" id="fGuardar" checked>Guardar este cardápio para os próximos casais</label>
+  <p class="erro" id="erro" role="alert" hidden></p>
+  <div class="bts"><button type="button" class="btn" id="cancelar">Cancelar</button><button class="btn primario" id="salvar">Salvar</button></div>
+</form></dialog>
+<dialog id="dlgPessoa" aria-labelledby="pTit"><form method="dialog" id="formP"><h3 id="pTit"></h3><label class="largo"><span id="pRot"></span><input id="pNome" maxlength="40" required autocomplete="off"></label><p class="erro" id="pErro" role="alert" hidden></p><div class="bts"><button type="button" class="btn perigo" id="pTirar" style="margin-right:auto"></button><button type="button" class="btn" id="pCancelar"></button><button class="btn primario" id="pSalvar"></button></div></form></dialog>
+<dialog id="dlgFoto"><img id="fotoG" alt=""><div class="bts"><button class="btn perigo" id="fTirar"></button><button class="btn" id="fTrocar"></button><button class="btn primario" id="fFechar"></button></div></dialog>
+<input type="file" id="arqFoto" accept="image/*" hidden>
+
+<script>
+const $ = (i) => document.getElementById(i); const t = I18N.t;
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const ID = new URLSearchParams(location.search).get('id') || '';
+const guarda = { ler: (k, p) => { try { return JSON.parse(localStorage.getItem(k)) ?? p; } catch { return p; } }, por: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* sem espaço */ } } };
+let EU = { papel: 'admin' }; let D = null; let eu = guarda.ler(`deg-eu-${ID}`, ''); let aba = 'avaliar'; let fila = guarda.ler(`deg-fila-${ID}`, []); let enviando = false; let caiu = false; let ultimaLista = '';
+const ICO = {
+  est: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.800l2.800 5.900 6.400.800-4.700 4.500 1.200 6.400L12 17.300l-5.700 3.100 1.200-6.400L2.800 9.500l6.400-.800z"/></svg>',
+  sim: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.500l4.500 4.500L19 7.500"/></svg>', nao: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.500 6.500l11 11M17.500 6.500l-11 11"/></svg>',
+  foto: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.700" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-2.500h6L17 8h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="3.500"/></svg>',
+};
+async function api(url, corpo) {
+  const r = await fetch(url, corpo ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ idioma: I18N.idioma, ...corpo }) } : {});
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) { const e = new Error(d.erro || t('erro_salvar')); e.status = r.status; throw e; }
+  return d;
+}
+function toast(m) { document.querySelector('.toast')?.remove(); const x = document.createElement('div'); x.className = 'toast'; x.setAttribute('role', 'status'); x.textContent = m; document.body.appendChild(x); setTimeout(() => x.remove(), 3800); }
+const f1 = (n) => Number(n).toLocaleString(I18N.locale, { maximumFractionDigits: 1 });
+const situacao = (s) => `<span class="badge ${s === 'finalizada' ? 'ok' : ''}">${t(s === 'finalizada' ? 'dg_finalizada' : 'dg_aberta')}</span>`;
+
+// ---------------- lista ----------------
+async function lista() {
+  const r = await api('/api/degustacoes');
+  $('tela').innerHTML = `<div class="topo"><h2>${t('dg_titulo')}</h2>${r.equipe ? '<button class="btn primario" id="nova">+ Nova degustação</button>' : ''}</div>
+    <div class="lista">${r.itens.map((d) => `<a href="/degustacoes?id=${esc(d.id)}"><b>${esc(r.equipe ? d.nomes || 'Casal não encontrado' : d.buffet)}</b>${situacao(d.situacao)}
+      <span class="s">${esc([r.equipe ? `${d.numero} · ${d.buffet}` : '', I18N.data(d.data)].filter(Boolean).join(' · '))}<br>${t('dg_resumo', { a: d.avaliados, b: d.total, c: d.escolhidos })}</span></a>`).join('')
+      || `<p class="vazio">${r.equipe ? 'Nenhuma degustação ainda. Crie a primeira colando o cardápio do buffet.' : t('dg_vazio')}</p>`}</div>`;
+  if ($('nova')) $('nova').onclick = () => abrirForm(null);
+}
+
+// ---------------- criar / editar (equipe) ----------------
+let CARD = [];
+async function abrirForm(d) {
+  $('form').reset(); $('erro').hidden = true;
+  $('dlgTit').textContent = d ? 'Dados e cardápio' : 'Nova degustação'; $('salvar').textContent = d ? 'Salvar' : 'Criar degustação';
+  $('lCasal').hidden = Boolean(d); $('fCasal').required = !d;
+  try {
+    CARD = (await api('/api/degustacoes/cardapios')).cardapios;
+    if (!d) {
+      const quando = (c) => (c.evento_data || '').split('/').reverse().join('');
+      const hoje = new Date().toLocaleDateString('sv').replace(/-/g, '');
+      const cs = (await api('/api/contratos')).filter((c) => c.numero_os).sort((a, b) => (quando(a) < hoje) - (quando(b) < hoje) || quando(a).localeCompare(quando(b)));
+      $('fCasal').innerHTML = `<option value="">Escolha o casal</option>${cs.map((c) => `<option value="${esc(c.arquivo)}">${esc(c.evento_nomes)} · ${esc(c.numero_os)}${c.evento_data ? ` · ${esc(c.evento_data)}` : ''}</option>`).join('')}`;
+      const pre = new URLSearchParams(location.search).get('arquivo'); if (pre) $('fCasal').value = pre;
+    }
+  } catch (e) { toast(e.message); return; }
+  $('lUsar').hidden = Boolean(d) || !CARD.length;
+  $('fUsar').innerHTML = `<option value="">Não, vou colar</option>${CARD.map((c, i) => `<option value="${i}">${esc(c.nome)}</option>`).join('')}`;
+  $('fData').value = d ? d.data : new Date().toLocaleDateString('sv'); $('fGuardar').checked = !d;
+  if (d) { $('fBuffet').value = d.buffet; $('fTexto').value = d.texto; }
+  $('dlg').showModal();
+}
+$('fUsar').onchange = () => { const c = CARD[$('fUsar').value]; if (c) { $('fTexto').value = c.texto; $('fBuffet').value = c.nome; $('fGuardar').checked = false; } };
+$('cancelar').onclick = () => $('dlg').close();
+$('form').onsubmit = async (e) => {
+  e.preventDefault(); $('erro').hidden = true; $('salvar').disabled = true;
+  const corpo = { op: D ? 'editar' : 'criar', id: D ? ID : undefined, arquivo: $('fCasal').value, buffet: $('fBuffet').value, data: $('fData').value, texto: $('fTexto').value, guardar: $('fGuardar').checked };
+  try {
+    let r = await api('/api/degustacoes', corpo);
+    if (r.confirmar) {
+      $('dlg').close();
+      const motivo = await pedirMotivo({ titulo: 'Tirar pratos já avaliados?', texto: `As notas destes pratos serão apagadas:\n${r.confirmar.join('\n')}`, botao: 'Tirar pratos', perigo: true });
+      if (!motivo) { $('dlg').showModal(); return; }
+      r = await api('/api/degustacoes', { ...corpo, motivo });
+    }
+    if (!D) { location.href = `/degustacoes?id=${r.id}`; return; }
+    receber(r, true); $('dlg').close(); toast('Cardápio salvo');
+  } catch (x) { if (!$('dlg').open) $('dlg').showModal(); $('erro').textContent = x.message; $('erro').hidden = false; } finally { $('salvar').disabled = false; }
+};
+
+// ---------------- avaliar: tudo salva na hora; sem internet, fica na fila deste aparelho ----------------
+const chave = (o) => [o.op, o.prato, o.pessoa, o.n !== undefined ? 'n' : o.obs !== undefined ? 'o' : ''].join('|');
+const pratos = () => D.categorias.flatMap((c) => c.pratos);
+const nota = (p, q) => p.notas.find((x) => x.pessoa === q) || {};
+function aplicar(o) {
+  const p = pratos().find((x) => x.id === o.prato); if (!p) return;
+  if (o.op === 'escolha') p.escolha = o.valor; else if (o.op === 'ajuste') p.ajuste = o.texto;
+  else if (o.op === 'nota') {
+    let x = p.notas.find((y) => y.pessoa === o.pessoa); if (!x) { x = { pessoa: o.pessoa, nome: (D.pessoas.find((y) => y.id === o.pessoa) || {}).nome }; p.notas.push(x); }
+    if (o.n !== undefined) x.n = o.n; if (o.obs !== undefined) x.obs = o.obs;
+    const ns = p.notas.map((y) => y.n).filter(Boolean); p.media = ns.length ? ns.reduce((a, b) => a + b, 0) / ns.length : 0;
+  }
+}
+function mandar(o) { aplicar(o); fila = fila.filter((x) => chave(x) !== chave(o) || x.indo); fila.push(o); guarda.por(`deg-fila-${ID}`, fila); pintar(); esvaziar(); }
+async function esvaziar() {
+  if (enviando || !fila.length) return; enviando = true; let r = null;
+  while (fila.length) {
+    const o = fila[0]; o.indo = true;
+    try { r = await api('/api/degustacoes/avaliar', { ...o, indo: undefined, id: ID }); caiu = false; }
+    catch (e) { o.indo = false; if (!e.status || e.status >= 500) { caiu = true; break; } if (e.status === 401) { location.reload(); return; } toast(e.message); r = await api(verUrl()).catch(() => r); }
+    fila = fila.filter((x) => x !== o); guarda.por(`deg-fila-${ID}`, fila);
+  }
+  enviando = false; if (r) receber(r); else pintar();
+}
+const verUrl = (rev) => `/api/degustacoes/ver?id=${encodeURIComponent(ID)}&idioma=${I18N.idioma}${rev ? `&rev=${rev}` : ''}`;
+function receber(r, tudo) { D = r; fila.forEach(aplicar); if (tudo) ultimaLista = ''; pintar(); }
+async function atualizar() { if (!D || document.hidden || enviando) return; if (fila.length) { esvaziar(); return; } try { const r = await api(verUrl(D.rev)); if (caiu) { caiu = false; pintar(); } if (!r.igual && !enviando && !fila.length) receber(r); } catch (e) { if (!e.status) { caiu = true; pintar(); } } }
+
+function contagem(c) {
+  const k = c.pratos.filter((p) => p.escolha === 'sim').length;
+  if (c.regra === 'nao') return [t('dg_r_nao'), '']; if (c.regra === 'livre') return [t('dg_escolhidos', { n: k }), ''];
+  return k > c.n ? [t('dg_passou', { a: k, n: c.n }), 'passou'] : [t('dg_x_de', { a: k, n: c.n }), k === c.n ? 'cheio' : ''];
+}
+function montar() {
+  const ed = D.pode_editar;
+  $('tela').innerHTML = `<div class="topo"><div><h2>${esc(D.buffet)}</h2><div class="s">${esc([D.nomes, D.equipe ? D.numero : '', I18N.data(D.data)].filter(Boolean).join(' · '))}</div></div>
+      <div class="acoes">${situacao(D.situacao)}</div></div>
+    ${ed ? '' : `<p class="nota">${t('dg_fechada_aviso')}</p>`}
+    <div class="quem"><span class="s">${t('dg_quem')}</span><div class="pess" id="pess"></div><div class="prog"><span class="s" id="prog"></span>${ed ? `<button class="lk" id="edPessoa"></button>` : ''}</div></div>
+    <div class="abas" role="tablist"><button role="tab" id="tA" data-aba="avaliar">${t('dg_avaliar')}</button><button role="tab" id="tR" data-aba="resultado">${t('dg_resultado')}</button></div>
+    <div id="vA" role="tabpanel" aria-labelledby="tA" class="${ed ? '' : 'travado'}">${D.categorias.map((c) => `<section class="cat"><div class="cab"><h3>${esc(c.nome)}</h3><span class="ct" data-c="${esc(c.id)}"></span></div><div class="grade">${c.pratos.map((p) => `
+      <article class="prato" data-p="${esc(p.id)}"><div class="pt"><button class="foto" data-foto ${!ed && !p.foto ? 'disabled' : ''} aria-label="${esc(t(p.foto ? 'dg_ver_foto' : 'dg_foto'))}: ${esc(p.nome)}">${p.foto ? `<img loading="lazy" alt="" src="${urlFoto(p)}">` : ICO.foto}</button><div class="nome">${esc(p.nome)}</div></div>
+        <div class="linha"><div class="est" role="group" aria-label="${t('dg_nota')}">${[1, 2, 3, 4, 5].map((n) => `<button data-n="${n}" ${ed ? '' : 'disabled'} aria-label="${t('dg_nota')} ${n}">${ICO.est}</button>`).join('')}</div>
+        ${c.regra === 'nao' ? '' : `<div class="esc"><button class="y" data-v="sim" ${ed ? '' : 'disabled'} aria-label="${t('dg_escolher')}">${ICO.sim}</button><button class="x" data-v="nao" ${ed ? '' : 'disabled'} aria-label="${t('dg_recusar')}">${ICO.nao}</button></div>`}</div>
+        <input data-obs id="o-${esc(p.id)}" maxlength="400" autocomplete="off" ${ed ? '' : 'disabled'} placeholder="${t('dg_obs')}" aria-label="${t('dg_obs')}: ${esc(p.nome)}">
+        <input data-aj id="j-${esc(p.id)}" maxlength="300" autocomplete="off" ${ed ? '' : 'disabled'} placeholder="${t('dg_ajuste')}" aria-label="${t('dg_ajuste')}: ${esc(p.nome)}"></article>`).join('')}</div></section>`).join('')}</div>
+    <div id="vR" role="tabpanel" aria-labelledby="tR"></div><p class="s salvo" id="salvo" role="status"></p>`;
+}
+const urlFoto = (p) => `/api/degustacoes/foto?id=${encodeURIComponent(ID)}&prato=${encodeURIComponent(p.id)}&v=${p.foto}`;
+const por = (e, v) => { if (e && document.activeElement !== e && e.value !== v) e.value = v; };
+function pintar() {
+  const forma = JSON.stringify([D.buffet, D.data, D.situacao, D.categorias.map((c) => [c.nome, c.regra, c.n, c.pratos.map((p) => [p.id, p.nome, p.foto])])]);
+  if (forma !== ultimaLista) {
+    const a = document.activeElement; const foco = a && a.id && a.matches('.prato input') ? [a.id, a.value, a.selectionStart] : null; const y = scrollY;
+    ultimaLista = forma; montar(); scrollTo(0, y);
+    if (foco && $(foco[0])) { $(foco[0]).value = foco[1]; $(foco[0]).focus({ preventScroll: true }); $(foco[0]).setSelectionRange(foco[2], foco[2]); }
+  }
+  if (!D.pessoas.some((p) => p.id === eu)) eu = (D.pessoas[0] || {}).id || '';
+  const pess = D.pessoas.map((p) => `<button data-q="${esc(p.id)}" aria-pressed="${p.id === eu}">${esc(p.nome)}</button>`).join('') + (D.pode_editar ? `<button class="mais" data-mais>${t('dg_add')}</button>` : '');
+  if ($('pess')._h !== pess) { $('pess')._h = pess; $('pess').innerHTML = pess; }
+  const q = D.pessoas.find((p) => p.id === eu); const L = pratos();
+  $('prog').textContent = q ? t('dg_prog', { a: L.filter((p) => nota(p, eu).n).length, b: L.length, q: q.nome }) : '';
+  if ($('edPessoa')) { $('edPessoa').hidden = !q; $('edPessoa').textContent = t('dg_ed_pessoa'); }
+  for (const c of D.categorias) { const [x, k] = contagem(c); const e = document.querySelector(`[data-c="${CSS.escape(c.id)}"]`); e.textContent = x; e.className = `ct ${k}`; }
+  document.querySelectorAll('.prato').forEach((a) => {
+    const p = L.find((x) => x.id === a.dataset.p); const n = nota(p, eu);
+    a.querySelectorAll('[data-n]').forEach((b) => { b.classList.toggle('on', +b.dataset.n <= (n.n || 0)); b.setAttribute('aria-pressed', +b.dataset.n === n.n); });
+    a.querySelectorAll('[data-v]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.v === p.escolha));
+    if (!espera[`o${p.id}${eu}`]) por(a.querySelector('[data-obs]'), n.obs || ''); if (!espera[`j${p.id}`]) por(a.querySelector('[data-aj]'), p.ajuste || '');
+  });
+  $('vA').hidden = aba !== 'avaliar'; $('vR').hidden = aba !== 'resultado'; $('tA').setAttribute('aria-selected', aba === 'avaliar'); $('tR').setAttribute('aria-selected', aba === 'resultado');
+  if (aba === 'resultado') resultado();
+  $('salvo').textContent = caiu ? t('dg_sem_net') : fila.length ? t('salvando') : t('dg_salvo');
+}
+const txtAtencao = (a) => t(`dg_at_${a.tipo}`, a);
+function resultado() {
+  const rel = D.relatorio;
+  $('vR').innerHTML = `${D.atencao.length ? `<div class="nota"><b>${t('dg_conferir')}</b><ul>${D.atencao.map((a) => `<li>${esc(txtAtencao(a))}</li>`).join('')}</ul></div>` : ''}
+    <div class="acoes" style="margin-top:14px"><a class="btn" href="/api/degustacoes/relatorio.pdf?id=${encodeURIComponent(ID)}&idioma=${I18N.idioma}">${t('dg_baixar')}</a>
+      ${D.equipe ? `<button class="btn primario" data-ger="relatorio">Salvar relatório na pasta do casal</button>${D.pode_editar ? '<button class="btn" data-ger="form">Dados e cardápio</button><button class="btn" data-ger="finalizar">Finalizar degustação</button>' : '<button class="btn" data-ger="reabrir">Reabrir</button>'}${D.pode_apagar ? '<button class="btn perigo" data-ger="apagar">Apagar</button>' : ''}` : ''}</div>
+    ${rel ? `<p class="s">Último relatório salvo em ${esc(new Date(rel.em).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }))}: ${esc(rel.nome)}</p>` : ''}
+    ${D.categorias.map((c) => { const [x, k] = contagem(c); return `<section class="cat"><div class="cab"><h3>${esc(c.nome)}</h3><span class="ct ${k}">${esc(x)}</span></div><div class="grade">${c.pratos.slice().sort((a, b) => (b.escolha === 'sim') - (a.escolha === 'sim') || b.media - a.media).map((p) => `
+      <div class="res"><div class="rt"><b class="nome">${esc(p.nome)}</b><strong>${p.media ? f1(p.media) : '–'}</strong></div>${p.escolha ? `<span class="sit ${p.escolha}">${t(p.escolha === 'sim' ? 'dg_escolhido' : 'dg_recusado')}</span>` : c.preferido === p.id ? `<span class="sit sim">${t('dg_preferido')}</span>` : ''}
+        <div class="barra"><i style="width:${p.media * 20}%"></i></div>${p.notas.filter((x) => x.n || x.obs).map((x) => `<p>${esc(x.nome)}: ${x.n ? `${t('dg_nota').toLowerCase()} ${+x.n}` : t('dg_sem_nota')}${x.obs ? `. ${esc(x.obs)}` : ''}</p>`).join('')}${p.ajuste ? `<p><b>${t('dg_ajuste')}:</b> ${esc(p.ajuste)}</p>` : ''}</div>`).join('')}</div></section>`; }).join('')}`;
+}
+
+// textos: salva meio segundo depois de parar de digitar (e ao sair do campo ou da página)
+const espera = {};
+function depois(k, fn) { clearTimeout(espera[k]?.t); espera[k] = { fn, t: setTimeout(() => { delete espera[k]; fn(); }, 600) }; }
+function jaja() { for (const k of Object.keys(espera)) { const e = espera[k]; clearTimeout(e.t); delete espera[k]; e.fn(); } }
+$('tela').addEventListener('input', (e) => {
+  const a = e.target.closest('.prato'); if (!a) return; const prato = a.dataset.p; const v = e.target.value; const pessoa = eu;
+  if ('obs' in e.target.dataset) { if (pessoa) depois(`o${prato}${pessoa}`, () => mandar({ op: 'nota', prato, pessoa, obs: v })); } else depois(`j${prato}`, () => mandar({ op: 'ajuste', prato, texto: v }));
+});
+addEventListener('focusout', jaja); addEventListener('pagehide', jaja); document.addEventListener('visibilitychange', () => (document.hidden ? jaja() : atualizar()));
+addEventListener('online', atualizar);
+
+$('tela').addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b || !D) return;
+  if (b.dataset.aba) { jaja(); aba = b.dataset.aba; pintar(); const y = document.querySelector('.abas').previousElementSibling; const topo = y.offsetTop + y.offsetHeight; if (scrollY > topo) scrollTo(0, topo); return; }
+  if (b.dataset.q) { jaja(); eu = b.dataset.q; guarda.por(`deg-eu-${ID}`, eu); pintar(); return; }
+  if ('mais' in b.dataset) return abrirPessoa(null); if (b.id === 'edPessoa') return abrirPessoa(D.pessoas.find((p) => p.id === eu));
+  if (b.dataset.ger) return gerir(b);
+  const a = b.closest('.prato'); if (!a) return; const p = pratos().find((x) => x.id === a.dataset.p);
+  if ('foto' in b.dataset) return p.foto ? verFoto(p) : pedirFoto(p.id);
+  if (b.dataset.n) { if (!eu) return abrirPessoa(null); const n = +b.dataset.n; mandar({ op: 'nota', prato: p.id, pessoa: eu, n: nota(p, eu).n === n ? 0 : n }); }
+  if (b.dataset.v) mandar({ op: 'escolha', prato: p.id, valor: p.escolha === b.dataset.v ? '' : b.dataset.v });
+});
+async function gerir(b) {
+  const op = b.dataset.ger; if (op === 'form') return abrirForm(D);
+  let motivo; if (op === 'apagar') { motivo = await pedirMotivo({ titulo: 'Apagar esta degustação?', texto: `${D.nomes} · ${D.buffet}`, botao: 'Apagar', perigo: true }); if (!motivo) return; }
+  if (fila.length) { await esvaziar(); if (fila.length) return toast(t('dg_sem_net')); }
+  b.disabled = true;
+  try {
+    const r = await api('/api/degustacoes', { op, id: ID, motivo });
+    if (op === 'apagar') { location.href = '/degustacoes'; return; }
+    receber(r); toast({ relatorio: 'Relatório salvo na pasta do casal', finalizar: 'Degustação finalizada', reabrir: 'Degustação reaberta' }[op]);
+  } catch (x) { toast(x.message); } finally { b.disabled = false; }
+}
+
+// ---------------- pessoas ----------------
+let pessoaEd = null;
+function abrirPessoa(p) { pessoaEd = p; $('pErro').hidden = true; $('pTit').textContent = t(p ? 'dg_ed_pessoa' : 'dg_add'); $('pNome').value = p ? p.nome : ''; $('pTirar').hidden = !p || (p.avaliou && !D.equipe); $('dlgPessoa').showModal(); $('pNome').focus(); }
+$('pCancelar').onclick = () => $('dlgPessoa').close();
+async function pessoaOp(corpo) { try { const r = await api('/api/degustacoes/avaliar', { id: ID, ...corpo }); if (r.pessoa) { eu = r.pessoa; guarda.por(`deg-eu-${ID}`, eu); } receber(r); $('dlgPessoa').close(); } catch (e) { if (!$('dlgPessoa').open) $('dlgPessoa').showModal(); $('pErro').textContent = e.message; $('pErro').hidden = false; } }
+$('formP').onsubmit = (e) => { e.preventDefault(); pessoaOp({ op: 'pessoa', id_pessoa: pessoaEd?.id, nome: $('pNome').value }); };
+$('pTirar').onclick = async () => {
+  let motivo; const p = pessoaEd;
+  if (pratos().some((x) => nota(x, p.id).n || nota(x, p.id).obs)) { $('dlgPessoa').close(); motivo = await pedirMotivo({ titulo: `Retirar ${p.nome}?`, texto: 'As notas e observações dessa pessoa serão apagadas.', botao: 'Retirar', perigo: true }); if (!motivo) return; }
+  pessoaOp({ op: 'tirar_pessoa', pessoa: p.id, motivo });
+};
+
+// ---------------- fotos: reduzidas no aparelho antes de enviar ----------------
+let fotoDe = '';
+function pedirFoto(id) { fotoDe = id; $('arqFoto').value = ''; $('arqFoto').click(); }
+function verFoto(p) { fotoDe = p.id; $('fotoG').src = urlFoto(p); $('fotoG').alt = p.nome; $('fTirar').hidden = $('fTrocar').hidden = !D.pode_editar; $('dlgFoto').showModal(); }
+$('fFechar').onclick = () => $('dlgFoto').close(); $('fTrocar').onclick = () => { $('dlgFoto').close(); pedirFoto(fotoDe); };
+$('fTirar').onclick = async () => { $('dlgFoto').close(); try { receber(await api('/api/degustacoes/avaliar', { id: ID, op: 'tirar_foto', prato: fotoDe })); } catch (e) { toast(e.message); } };
+$('arqFoto').onchange = async () => {
+  const arq = $('arqFoto').files[0]; if (!arq) return; const id = fotoDe; toast(t('enviando'));
+  const url = URL.createObjectURL(arq);
+  try {
+    const img = new Image(); img.src = url; await img.decode().catch(() => { throw new Error(t('dg_foto_erro')); });
+    const k = Math.min(1, 1400 / Math.max(img.naturalWidth, img.naturalHeight)); const c = document.createElement('canvas');
+    c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    const jpg = await new Promise((ok) => c.toBlob(ok, 'image/jpeg', 0.85));
+    const r = await fetch(`/api/degustacoes/foto?id=${encodeURIComponent(ID)}&prato=${encodeURIComponent(id)}&idioma=${I18N.idioma}`, { method: 'POST', headers: { 'Content-Type': 'image/jpeg' }, body: jpg });
+    const d = await r.json(); if (!r.ok) throw new Error(d.erro); receber(d); toast(t('dg_foto_ok'));
+  } catch (e) { toast(e.message || t('erro_enviar')); } finally { URL.revokeObjectURL(url); }
+};
+
+(async () => {
+  $('tit').textContent = t('dg_titulo'); document.title = `${t('dg_titulo')} · Lotus`;
+  for (const [i, k] of [['pRot', 'dg_nome'], ['pTirar', 'dg_tirar'], ['pCancelar', 'cancelar'], ['pSalvar', 'ac.salvar'], ['fTirar', 'dg_tirar_foto'], ['fTrocar', 'dg_trocar_foto'], ['fFechar', 'dg_fechar']]) $(i).textContent = t(k);
+  try { const r = await fetch('/api/eu'); const j = await r.json(); if (r.ok && j.papel) EU = j; } catch { /* sem login */ }
+  const casal = EU.papel === 'casal';
+  if (casal) { $('idiomaSel').innerHTML = I18N.seletor(); I18N.ligarSeletor(); }
+  $('voltar').textContent = casal ? `← ${t('titulo')}` : ID ? '← Degustações' : '← Início'; $('voltar').href = casal ? '/meu-evento' : ID ? '/degustacoes' : '/';
+  try {
+    if (!ID) { await lista(); if (!casal && new URLSearchParams(location.search).get('arquivo')) abrirForm(null); return; }
+    fila.forEach((o) => { delete o.indo; }); receber(await api(verUrl())); document.title = `${D.buffet} · ${t('dg_titulo')} · Lotus`; esvaziar(); setInterval(atualizar, 6000);
+  } catch (e) { $('tela').innerHTML = `<p class="vazio">${esc(e.message)}</p>`; }
+})();
+</script>
+</body>
+</html>

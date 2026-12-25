@@ -204,3 +204,11 @@ Fornecedores contratados por casal, no formato da aba FINANCEIRO da planilha de 
 - Código: `src/financeiro.js`, `app/financeiro.html`, rotas `/api/financeiro`, `/api/financeiro/enviar` (arquivo no
   corpo da requisição), `/api/fornecedores`.
 
+## Degustações de buffet (`/degustacoes`)
+
+A equipe cria a degustação de um casal colando o cardápio do buffet (uma linha por categoria, com a regra entre
+parênteses — `(escolher até 3)`, `(escolher 5)` ou `(não entra na escolha)` — e um prato por linha) ou usando um cardápio
+guardado. O casal acha o cartão na área dele e cada pessoa dá nota de 1 a 5, observação e foto no próprio celular; escolhas
+e ajustes a pedir valem para todos. Tudo salva na hora; sem internet, fica no aparelho e vai quando a conexão volta.
+"Salvar relatório na pasta do casal" gera o PDF (gerar de novo troca o anterior). Finalizada, fica só para leitura.
+Dados em `_DADOS DO SISTEMA/degustacoes/`. Código: `src/degustacoes.js`; teste: `scripts/testar-degustacoes.js`.

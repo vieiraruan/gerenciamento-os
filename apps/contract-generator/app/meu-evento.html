@@ -254,6 +254,8 @@ function desenhar() {
       <div class="data">${esc(ev.data ? I18N.data(ev.data, true) : ev.periodo || t('data_definir'))}${ev.horario ? ` · ${esc(ev.horario)}` : ''}${ev.local ? ` · ${esc(ev.local)}` : ''}</div>
       ${dias !== null ? `<div class="contagem">${dias > 1 ? t('faltam_dias', { n: dias }) : dias === 1 ? t('amanha') : dias === 0 ? t('hoje_e') : t('realizado')}</div>` : ''}
       ${ARQ ? `<div class="previa">${t('previa')}</div>` : ''}</div>
+    ${(D.degustacoes || []).map((d) => `<div class="card" style="display:flex;justify-content:space-between;align-items:center;gap:10px 16px;flex-wrap:wrap"><div style="min-width:0"><h2 style="margin:0">${t('dg_convite')}: ${esc(d.buffet)}</h2><div class="s">${esc(dBr(d.data))} · ${t('dg_resumo', { a: d.avaliados, b: d.total, c: d.escolhidos })}</div></div>
+      <a class="btn ${d.situacao === 'aberta' ? 'primario' : ''}" href="/degustacoes?id=${esc(d.id)}">${t(d.situacao === 'aberta' ? 'dg_abrir' : 'dg_ver')}</a></div>`).join('')}
     <div class="abas" role="tablist">
       ${c ? `<button role="tab" aria-selected="${aba === 'prep'}" data-aba="prep">${t('aba_prep')}<span class="n">(${pend})</span></button>` : ''}
       <button role="tab" aria-selected="${aba === 'forn'}" data-aba="forn">${t('aba_forn')}<span class="n">(${D.fornecedores.length})</span></button>

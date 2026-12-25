@@ -261,9 +261,13 @@ const EQUIPE = [
   /^GET \/imagens$/, /^GET \/api\/imagens(\/arquivo)?$/, /^POST \/api\/imagens\/(enviar|pasta)$/,
   // agenda (casamentos, reuniões, bloqueios, agenda Google): equipe vê; bloquear/liberar data é só admin
   /^GET \/agenda$/, /^GET \/api\/agenda$/,
+  // degustações de buffet: a equipe cria, avalia e gera o relatório (apagar: só admin, conferido na rota)
+  /^GET \/degustacoes$/, /^GET \/api\/degustacoes(\/(ver|cardapios|foto|relatorio\.pdf))?$/, /^POST \/api\/degustacoes(\/(avaliar|foto))?$/,
 ];
 const CASAL = [/^GET \/(inicio)?$/, /^GET \/api\/eu$/, /^GET \/meu-evento$/, /^GET \/api\/meu-evento$/,
-  /^POST \/api\/meu-evento\/(tarefa|tarefa-propria|pagamento|convidados)$/, /^GET \/api\/meu-evento\/convidados\.xlsx$/];
+  /^POST \/api\/meu-evento\/(tarefa|tarefa-propria|pagamento|convidados)$/, /^GET \/api\/meu-evento\/convidados\.xlsx$/,
+  // degustações do próprio evento: ver, avaliar, enviar foto e baixar o relatório
+  /^GET \/degustacoes$/, /^GET \/api\/degustacoes(\/(ver|foto|relatorio\.pdf))?$/, /^POST \/api\/degustacoes\/(avaliar|foto)$/];
 // rotas que mexem no computador onde o servidor roda: nunca no Lotus online
 const SO_LOCAL = [/^POST \/api\/(encerrar|abrir)$/];
 

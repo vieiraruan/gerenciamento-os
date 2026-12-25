@@ -48,6 +48,7 @@ const { criarAuth } = require('./auth');
 const planilhaGoogle = require('./planilhaGoogle');
 const pedidos = require('./pedidos');
 const conv = require('./convidados');
+const deg = require('./degustacoes');
 const os = require('os');
 
 const RAIZ = path.resolve(__dirname, '..');
@@ -869,6 +870,105 @@ function operarConvidados(pedidoArquivo, corpo, usuario) {
   return resultado;
 }
 
+// ---------------------------------------------------------------------------
+// Degustações de buffet (/degustacoes): a equipe cria e fecha; o casal e a equipe avaliam ao mesmo tempo
+// ---------------------------------------------------------------------------
+/** Degustação pelo id. O casal só acha as do próprio evento. */
+function degustacaoDe(id, u, idioma) {
+  const d = deg.carregar(DADOS, id);
+  if (!d || (ehCasal(u) && d.arquivo !== nomeArquivo(casalDe(u)))) throw new Error(idiomas.t(idioma, 'deg.nao_achada'));
+  return d;
+}
+function casalDaDegustacao(d) {
+  try { const { campos } = contratoDe(d.arquivo); return { nomes: campos.evento_nomes || '', numero: campos.numero_os || '', evento_data: campos.evento_data || '' }; } catch { return { nomes: '', numero: '', evento_data: '' }; }
+}
+function verDegustacao(d, u) {
+  const c = casalDaDegustacao(d); const equipe = !ehCasal(u);
+  return {
+    id: d.id, rev: d.rev, ...c, buffet: d.buffet, data: d.data, situacao: d.situacao, pessoas: d.pessoas.map((p) => ({ ...p, avaliou: deg.pessoaAvaliou(d, p.id) })),
+    ...deg.resultado(d), equipe, pode_apagar: !u || u.papel === 'admin', pode_editar: d.situacao === 'aberta',
+    relatorio: equipe ? d.relatorio : null, ...(equipe ? { arquivo: d.arquivo, texto: deg.paraTexto(d.categorias) } : {}),
+  };
+}
+const resumoDegustacao = (d) => { const { total, avaliados, escolhidos } = deg.resultado(d); return { id: d.id, ...casalDaDegustacao(d), buffet: d.buffet, data: d.data, situacao: d.situacao, total, avaliados, escolhidos }; };
+const casalTxt = (d) => { const c = casalDaDegustacao(d); return `${c.numero} · ${c.nomes}`; };
+
+/** Notas, escolhas, ajustes e pessoas: casal e equipe, enquanto a degustação está aberta. */
+function avaliarDegustacao(corpo, u) {
+  const lang = idiomas.valido(corpo.idioma) || 'pt';
+  const d = degustacaoDe(corpo.id, u, lang);
+  if (d.situacao !== 'aberta') throw new Error(idiomas.t(lang, 'deg.fechada'));
+  const casal = casalTxt(d); let extra = {};
+  switch (corpo.op) {
+    // notas e textos mudam a cada toque: ficam no arquivo da degustação, não no registro de alterações
+    case 'nota': deg.avaliar(d, corpo.prato, corpo.pessoa, { n: corpo.n, obs: corpo.obs }); anotar({ sem_registro: true }); break;
+    case 'ajuste': deg.ajustar(d, corpo.prato, corpo.texto); anotar({ sem_registro: true }); break;
+    case 'escolha': {
+      const p = deg.escolher(d, corpo.prato, corpo.valor);
+      anotar({ acao: 'degustacao:escolha', casal, resumo: `Degustação ${d.buffet}: ${p.nome} ${({ sim: 'escolhido', nao: 'recusado' })[corpo.valor] || 'sem escolha'}`, dados: { id: d.id } }); break;
+    }
+    case 'pessoa': {
+      const p = deg.salvarPessoa(d, { id: corpo.id_pessoa, nome: corpo.nome }); extra = { pessoa: p.id };
+      anotar({ acao: 'degustacao:pessoa', casal, resumo: `Degustação ${d.buffet}: avaliador ${corpo.id_pessoa ? 'renomeado para' : ''} ${p.nome}`.replace(/ +/g, ' '), dados: { id: d.id } }); break;
+    }
+    case 'tirar_pessoa': {
+      if (deg.pessoaAvaliou(d, corpo.pessoa)) { if (ehCasal(u)) throw new Error(idiomas.t(lang, 'deg.tem_notas')); motivoObrigatorio(corpo.motivo); }
+      const p = deg.tirarPessoa(d, corpo.pessoa);
+      anotar({ acao: 'degustacao:pessoa', casal, resumo: `Degustação ${d.buffet}: avaliador retirado: ${p.nome}`, dados: { id: d.id } }); break;
+    }
+    case 'tirar_foto': delete d.fotos[deg.acharPrato(d, corpo.prato).prato.id]; anotar({ acao: 'degustacao:foto', casal, resumo: `Degustação ${d.buffet}: foto retirada`, dados: { id: d.id } }); break;
+    default: throw new Error('Operação inválida.');
+  }
+  deg.gravar(DADOS, d);
+  return { ...verDegustacao(d, u), ...extra };
+}
+
+/** Criar, corrigir dados e cardápio, finalizar/reabrir, relatório na pasta do casal e apagar (só admin): só a equipe. */
+async function gerirDegustacao(corpo, u) {
+  if (corpo.op === 'criar') {
+    const { arquivo, campos } = contratoDe(corpo.arquivo);
+    const d = deg.criar({ arquivo, buffet: corpo.buffet, data: corpo.data, texto: corpo.texto, nomes: conv.ladosDoCasal(campos.evento_nomes), autor: u?.email || 'computador' });
+    if (corpo.guardar) deg.guardarCardapio(DADOS, d.buffet, d.categorias);
+    deg.gravar(DADOS, d);
+    anotar({ acao: 'degustacao:criar', casal: casalTxt(d), resumo: `Degustação criada: ${d.buffet}`, dados: { id: d.id } });
+    return verDegustacao(d, u);
+  }
+  const d = degustacaoDe(corpo.id, u, 'pt'); const casal = casalTxt(d);
+  if (corpo.op === 'editar') {
+    if (d.situacao !== 'aberta') throw new Error('A degustação está finalizada. Reabra para mudar.');
+    const base = deg.dadosBasicos(corpo);
+    const { saem, aplicar } = deg.trocarCardapio(d, deg.lerCardapio(corpo.texto));
+    if (saem.length && !corpo.motivo) return { confirmar: saem.map((p) => p.nome) };
+    if (saem.length) motivoObrigatorio(corpo.motivo);
+    aplicar(); Object.assign(d, base);
+    if (corpo.guardar) deg.guardarCardapio(DADOS, d.buffet, d.categorias);
+    anotar({ acao: 'degustacao:editar', casal, resumo: `Degustação ${d.buffet}: dados e cardápio alterados${saem.length ? `; saíram: ${saem.map((p) => p.nome).join(', ')}` : ''}`, dados: { id: d.id } });
+  } else if (corpo.op === 'finalizar' || corpo.op === 'reabrir') {
+    d.situacao = corpo.op === 'finalizar' ? 'finalizada' : 'aberta';
+    anotar({ acao: `degustacao:${corpo.op}`, casal, resumo: `Degustação ${d.buffet} ${corpo.op === 'finalizar' ? 'finalizada' : 'reaberta'}`, dados: { id: d.id } });
+  } else if (corpo.op === 'relatorio') {
+    const { nomes, numero } = casalDaDegustacao(d);
+    const buf = await deg.gerarPdf(DADOS, d, { nomes, numero });
+    const { pasta } = acharPastaCasal(DIR_GERADOS, numero, nomes);
+    fs.mkdirSync(pasta, { recursive: true });
+    // o mesmo nome: gerar de novo troca o relatório (o Drive guarda as versões); se estiver aberto no Windows, sai com a hora
+    let nome = nomeRelatorioDeg(d);
+    try { fs.writeFileSync(path.join(pasta, nome), buf); } catch { nome = nome.replace(/\.pdf$/, `${carimboArquivo()}.pdf`); fs.writeFileSync(path.join(pasta, nome), buf); }
+    const atual = deg.carregar(DADOS, d.id) || d; // alguém pode ter dado nota enquanto o PDF era montado
+    atual.relatorio = { em: new Date().toISOString(), nome, pasta: path.basename(pasta) };
+    anotar({ acao: 'degustacao:relatorio', casal, resumo: `Relatório da degustação salvo na pasta do casal: ${nome}`, dados: { id: d.id } });
+    return verDegustacao(deg.gravar(DADOS, atual), u);
+  } else if (corpo.op === 'apagar') {
+    if (u && u.papel !== 'admin') throw new Error('Só o admin apaga uma degustação.');
+    const motivo = motivoObrigatorio(corpo.motivo);
+    deg.apagar(DADOS, d);
+    anotar({ acao: 'degustacao:apagar', casal, resumo: `Degustação apagada: ${d.buffet}. Motivo: ${motivo}`, dados: { id: d.id } });
+    return { ok: true };
+  } else throw new Error('Operação inválida.');
+  return verDegustacao(deg.gravar(DADOS, d), u);
+}
+const nomeRelatorioDeg = (d) => `Relatório da degustação - ${d.buffet} - ${casalDaDegustacao(d).nomes || 'casal'}.pdf`.replace(/[\\/:*?"<>|]/g, ' ').replace(/ +/g, ' ');
+
 const listaParaChecklist = (arquivo, campos) => ({ lista: conv.carregar(DADOS, arquivo).convidados, lados: conv.ladosDoCasal(campos.evento_nomes), limite: campos.convidados });
 
 // ---------------------------------------------------------------------------
@@ -1034,6 +1134,7 @@ function meuEvento(pedidoArquivo, { carregarFin = null, admin = false, idioma = 
     proximos: r ? r.proximos.slice(0, 6) : [],
     atrasados: r ? r.atrasados : [],
     convidados: convidadosDoCasal(arquivo, campos, equipe),
+    degustacoes: deg.listar(DADOS, arquivo).map(resumoDegustacao),
   };
   if (admin) {
     const cat = pedidos.catalogo();
@@ -1369,6 +1470,15 @@ const rotas = {
     const r = operarConvidados(arquivo, corpo, u);
     return { ...meuEvento(arquivo, { idioma: corpo.idioma || q.get('idioma'), equipe: !ehCasal(u) }), importacao: r };
   },
+  // degustações de buffet
+  'GET /api/degustacoes': (q, corpo, u) => ({ itens: deg.listar(DADOS, ehCasal(u) ? nomeArquivo(casalDe(u)) : null).map(resumoDegustacao), equipe: !ehCasal(u) }),
+  'GET /api/degustacoes/ver': (q, corpo, u) => {
+    const d = degustacaoDe(q.get('id'), u, q.get('idioma'));
+    return q.get('rev') && Number(q.get('rev')) === d.rev ? { igual: true } : verDegustacao(d, u);
+  },
+  'GET /api/degustacoes/cardapios': () => ({ cardapios: deg.cardapios(DADOS) }),
+  'POST /api/degustacoes/avaliar': (q, corpo, u) => avaliarDegustacao(corpo, u),
+  'POST /api/degustacoes': (q, corpo, u) => gerirDegustacao(corpo, u),
   // geração automática do checklist (7 dias antes) e da lista final (véspera): roda sozinha de hora em hora; admin pode forçar
   'POST /api/automaticos/rodar': async (q, corpo) => {
     const hoje = process.env.LOTUS_TESTE === '1' && corpo.hoje ? parseData(corpo.hoje) : new Date();
@@ -1718,7 +1828,7 @@ const ROTULOS = {
   '/api/automaticos/rodar': 'Geração automática (checklist e lista de convidados)',
 };
 function registrarAlteracao(req, res, url, ctx) {
-  if (req.method !== 'POST' || res.statusCode >= 400 || !url.pathname.startsWith('/api/') || NAO_REGISTRAR.test(url.pathname)) return;
+  if (ctx.sem_registro || req.method !== 'POST' || res.statusCode >= 400 || !url.pathname.startsWith('/api/') || NAO_REGISTRAR.test(url.pathname)) return;
   const u = req.usuario;
   const corpo = ctx.corpo || {};
   registro.registrar(DADOS, {
@@ -1751,7 +1861,7 @@ async function atender(req, res, url) {
       res.writeHead(302, { Location: `/gestao${casal ? `?casal=${encodeURIComponent(casal)}` : ''}#financeiro` }); return res.end();
     }
     // Tela inicial (painel de aplicativos) e aplicativos
-    const paginas = { '/': 'inicio.html', '/inicio': 'inicio.html', '/contratos': 'index.html', '/index.html': 'index.html', '/checklist': 'checklist.html', '/financeiro': 'financeiro.html', '/gestao': 'gestao.html', '/usuarios': 'usuarios.html', '/meu-evento': 'meu-evento.html', '/casais': 'casais.html', '/imagens': 'imagens.html', '/agenda': 'agenda.html', '/pedidos': 'pedidos.html', '/cronograma': 'cronograma.html', '/privacidade': 'privacidade.html' };
+    const paginas = { '/': 'inicio.html', '/inicio': 'inicio.html', '/contratos': 'index.html', '/index.html': 'index.html', '/checklist': 'checklist.html', '/financeiro': 'financeiro.html', '/gestao': 'gestao.html', '/usuarios': 'usuarios.html', '/meu-evento': 'meu-evento.html', '/degustacoes': 'degustacoes.html', '/casais': 'casais.html', '/imagens': 'imagens.html', '/agenda': 'agenda.html', '/pedidos': 'pedidos.html', '/cronograma': 'cronograma.html', '/privacidade': 'privacidade.html' };
     if (req.method === 'GET' && paginas[url.pathname]) {
       // versão no endereço da logo/ícone: quando a marca muda, o navegador busca a nova
       const versao = (n) => Math.round(fs.statSync(path.join(RAIZ, 'templates', 'marca', `${n}.png`)).mtimeMs);
@@ -1819,6 +1929,30 @@ async function atender(req, res, url) {
       } catch (e) { return responder(res, 400, { erro: e.message }); }
       res.writeHead(200, { 'Content-Type': 'application/pdf', 'Content-Length': r.conteudo.length, 'Content-Disposition': disposicao(r.nome), 'Cache-Control': 'private, no-store' });
       return res.end(r.conteudo);
+    }
+    // degustações: foto de cada prato e relatório em PDF
+    if (url.pathname === '/api/degustacoes/foto' && ['GET', 'POST'].includes(req.method)) {
+      const q = url.searchParams; const lang = q.get('idioma');
+      if (req.method === 'GET') {
+        let arq;
+        try { arq = deg.arqFoto(DADOS, degustacaoDe(q.get('id'), req.usuario, lang), q.get('prato')); } catch (e) { return responder(res, 404, { erro: e.message }); }
+        if (!fs.existsSync(arq)) return responder(res, 404, { erro: 'Foto não encontrada.' });
+        return imagens.servir(req, res, arq, { cache: 'private, max-age=31536000' });
+      }
+      const conteudo = await lerBinario(req, deg.LIMITE_FOTO);
+      const d = degustacaoDe(q.get('id'), req.usuario, lang); // lida depois do envio, para não perder notas dadas nesse meio-tempo
+      if (d.situacao !== 'aberta') throw new Error(idiomas.t(lang, 'deg.fechada'));
+      deg.salvarFoto(DADOS, d, q.get('prato'), conteudo);
+      deg.gravar(DADOS, d);
+      anotar({ acao: 'degustacao:foto', casal: casalTxt(d), resumo: `Degustação ${d.buffet}: foto de ${deg.acharPrato(d, q.get('prato')).prato.nome}` });
+      return responder(res, 200, verDegustacao(d, req.usuario));
+    }
+    if (req.method === 'GET' && url.pathname === '/api/degustacoes/relatorio.pdf') {
+      const d = degustacaoDe(url.searchParams.get('id'), req.usuario, url.searchParams.get('idioma'));
+      const { nomes, numero } = casalDaDegustacao(d);
+      const buf = await deg.gerarPdf(DADOS, d, { nomes, numero });
+      res.writeHead(200, { 'Content-Type': 'application/pdf', 'Content-Length': buf.length, 'Content-Disposition': disposicao(nomeRelatorioDeg(d)), 'Cache-Control': 'private, no-store' });
+      return res.end(buf);
     }
     if (req.method === 'GET' && url.pathname === '/api/meu-evento/convidados.xlsx') {
       let c;
