@@ -89,6 +89,9 @@
   <label class="largo" id="lCasal">Casal<select name="arquivo" id="fCasal"></select></label>
   <label>Buffet<input name="buffet" id="fBuffet" maxlength="100" required autocomplete="off"></label>
   <label>Data da degustação<input name="data" id="fData" type="date" required></label>
+  <label>Valor por convidado (R$)<input name="valor_pessoa" id="fValor" inputmode="decimal" maxlength="14" autocomplete="off" placeholder="Opcional. Ex.: 230,00"></label>
+  <label>O que está incluído<input name="inclui" id="fInclui" maxlength="400" autocomplete="off" placeholder="Opcional. Ex.: equipe, louças e bebidas"></label>
+  <p class="s largo" style="margin:-4px 0 0">O valor e o que está incluído aparecem para o casal na aba Buffets, que compara as degustações.</p>
   <label class="largo" id="lUsar">Usar um cardápio guardado<select id="fUsar"></select></label>
   <label class="largo">Cardápio<textarea name="texto" id="fTexto" required spellcheck="false" placeholder="Entradas frias (escolher até 3)&#10;- Prato 1&#10;- Prato 2&#10;&#10;Mini empratado frio (não entra na escolha)&#10;- Prato 3"></textarea></label>
   <p class="s largo" style="margin:0">Cole o cardápio do buffet: uma linha para a categoria, com a regra entre parênteses, e um prato por linha. Regras: <b>(escolher até 3)</b>, <b>(escolher 5)</b> ou <b>(não entra na escolha)</b>. Sem regra, não há limite.</p>
@@ -150,14 +153,14 @@ async function abrirForm(d) {
   $('lUsar').hidden = Boolean(d) || !CARD.length;
   $('fUsar').innerHTML = `<option value="">Não, vou colar</option>${CARD.map((c, i) => `<option value="${i}">${esc(c.nome)}</option>`).join('')}`;
   $('fData').value = d ? d.data : new Date().toLocaleDateString('sv'); $('fGuardar').checked = !d;
-  if (d) { $('fBuffet').value = d.buffet; $('fTexto').value = d.texto; }
+  if (d) { $('fValor').value = d.valor_pessoa ? d.valor_pessoa.toLocaleString('pt-BR', { minimumFractionDigits: 2, useGrouping: false }) : ''; $('fInclui').value = d.inclui || ''; $('fBuffet').value = d.buffet; $('fTexto').value = d.texto; }
   $('dlg').showModal();
 }
 $('fUsar').onchange = () => { const c = CARD[$('fUsar').value]; if (c) { $('fTexto').value = c.texto; $('fBuffet').value = c.nome; $('fGuardar').checked = false; } };
 $('cancelar').onclick = () => $('dlg').close();
 $('form').onsubmit = async (e) => {
   e.preventDefault(); $('erro').hidden = true; $('salvar').disabled = true;
-  const corpo = { op: D ? 'editar' : 'criar', id: D ? ID : undefined, arquivo: $('fCasal').value, buffet: $('fBuffet').value, data: $('fData').value, texto: $('fTexto').value, guardar: $('fGuardar').checked };
+  const corpo = { op: D ? 'editar' : 'criar', id: D ? ID : undefined, arquivo: $('fCasal').value, buffet: $('fBuffet').value, data: $('fData').value, valor_pessoa: $('fValor').value, inclui: $('fInclui').value, texto: $('fTexto').value, guardar: $('fGuardar').checked };
   try {
     let r = await api('/api/degustacoes', corpo);
     if (r.confirmar) {

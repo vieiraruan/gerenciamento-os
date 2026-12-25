@@ -15,6 +15,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { valorDe } = require('./financeiro');
 
 const PASTA = 'degustacoes';
 const REGRAS = ['ate', 'exato', 'livre', 'nao'];
@@ -154,14 +155,22 @@ function dataValida(v) {
   if (!d || d.getMonth() !== +m[2] - 1) throw new Error('Informe a data da degustação.');
   return m[0];
 }
-function dadosBasicos({ buffet, data }) {
+/** Nome, data e, para a comparação dos buffets, o valor por convidado e o que está incluído (opcionais). */
+function dadosBasicos({ buffet, data, valor_pessoa, inclui }) {
   const b = limpo(buffet, 100);
   if (!b) throw new Error('Informe o nome do buffet.');
-  return { buffet: b, data: dataValida(data) };
+  const out = { buffet: b, data: dataValida(data) };
+  if (valor_pessoa !== undefined) {
+    const vazio = !String(valor_pessoa ?? '').trim(); const v = vazio ? null : valorDe(valor_pessoa);
+    if (!vazio && !(v > 0 && v < 100000)) throw new Error('Valor por convidado: escreva só o número, como 230,00.');
+    out.valor_pessoa = v;
+  }
+  if (inclui !== undefined) out.inclui = limpo(inclui, 400);
+  return out;
 }
-function criar({ arquivo, buffet, data, texto, nomes = [], autor = '' }) {
+function criar({ arquivo, buffet, data, valor_pessoa, inclui, texto, nomes = [], autor = '' }) {
   return {
-    versao: 1, id: novoId(), arquivo, ...dadosBasicos({ buffet, data }), situacao: 'aberta', categorias: lerCardapio(texto),
+    versao: 1, id: novoId(), arquivo, ...dadosBasicos({ buffet, data, valor_pessoa, inclui }), situacao: 'aberta', categorias: lerCardapio(texto),
     pessoas: nomes.filter(Boolean).slice(0, 2).map((nome) => ({ id: novoId(4), nome: limpo(nome, 40) })),
     notas: {}, escolhas: {}, ajustes: {}, fotos: {}, relatorio: null, criado_por: autor, criado_em: new Date().toISOString(), rev: 0,
   };
@@ -253,6 +262,19 @@ function resultado(d) {
   });
   const todos = categorias.flatMap((c) => c.pratos);
   return { categorias, atencao, total: todos.length, avaliados: todos.filter((p) => p.media).length, escolhidos: todos.filter((p) => p.escolha === 'sim').length };
+}
+
+/** O que entra na comparação dos buffets: médias (todos os pratos, só os escolhidos e por categoria), escolhidos, ajustes e valor. */
+function comparativo(d) {
+  const r = resultado(d);
+  const med = (L) => { const ns = L.map((p) => media(d, p.id)).filter(Boolean); return ns.length ? Math.round((ns.reduce((a, b) => a + b, 0) / ns.length) * 10) / 10 : 0; };
+  const todos = r.categorias.flatMap((c) => c.pratos); const sim = todos.filter((p) => p.escolha === 'sim');
+  return {
+    total: r.total, avaliados: r.avaliados, escolhidos: r.escolhidos, media: med(todos), media_escolhidos: med(sim),
+    categorias: r.categorias.map((c) => ({ chave: norm(c.nome), nome: c.nome, media: med(c.pratos) })),
+    pratos_escolhidos: sim.map((p) => p.nome), ajustes: todos.filter((p) => p.ajuste).map((p) => ({ prato: p.nome, texto: p.ajuste })),
+    valor_pessoa: d.valor_pessoa || null, inclui: d.inclui || '',
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -352,5 +374,5 @@ function gerarPdf(dados, d, { nomes = '', numero = '', agora = new Date() } = {}
 
 module.exports = {
   REGRAS, LIMITE_FOTO, carregar, gravar, listar, apagar, lerCardapio, paraTexto, trocarCardapio, cardapios, guardarCardapio, dadosBasicos, criar, acharPrato,
-  avaliar, escolher, ajustar, salvarPessoa, pessoaAvaliou, tirarPessoa, arqFoto, salvarFoto, resultado, textoAtencao, gerarPdf,
+  avaliar, escolher, ajustar, salvarPessoa, pessoaAvaliou, tirarPessoa, arqFoto, salvarFoto, resultado, comparativo, textoAtencao, gerarPdf,
 };

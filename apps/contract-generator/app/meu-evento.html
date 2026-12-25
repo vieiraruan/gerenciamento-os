@@ -101,6 +101,15 @@
   .toast { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); background: #2b2220; color: #fff; padding: 10px 16px; border-radius: 10px; font-size: 14px; z-index: 50; box-shadow: 0 8px 24px rgba(0,0,0,.25); }
   footer { text-align: center; color: var(--suave); font-size: 12px; margin-top: 26px; }
 
+  /* buffets */
+  .cartao-deg { display: flex; justify-content: space-between; align-items: center; gap: 10px 16px; flex-wrap: wrap; } .cartao-deg h2 { margin: 0; } .cartao-deg > div { min-width: 0; }
+  .cmp { margin-top: 16px; min-width: 0; } .cmp h3 { margin: 0 0 4px; font-size: 14px; } .cmp-g { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 28px; }
+  .cmp-l { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 10px; padding: 5px 0; font-size: 14px; } .cmp-l .barra { grid-column: 1 / -1; margin-top: 3px; } .cmp-n { overflow-wrap: anywhere; }
+  .cmp-l b { color: var(--suave); font-variant-numeric: tabular-nums; } .cmp-l.top b, .cmp-l.top .cmp-n { color: var(--marca); font-weight: 700; } .cmp-l .barra i { background: #cdb0a3; } .cmp-l.top .barra i { background: var(--marca); }
+  .buf-g { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 0 12px; align-items: start; } .buf h2 { margin: 0; } .buf h4 { margin: 12px 0 2px; font-size: 13px; color: var(--suave); } .buf p { margin: 0; font-size: 14px; overflow-wrap: anywhere; }
+  .buf details { border-top: 1px solid #f3ebe6; margin-top: 10px; padding-top: 4px; } .buf summary { cursor: pointer; font-weight: 600; min-height: 40px; display: flex; align-items: center; } .buf summary::before { content: "▸"; color: var(--marca-2); margin-right: 6px; } .buf details[open] summary::before { content: "▾"; }
+  .buf ul { margin: 0 0 6px; padding-left: 18px; font-size: 14px; } .buf .btn { margin-top: 12px; }
+
   /* convidados */
   .kpis.k4 { grid-template-columns: repeat(4, 1fr); }
   .barra-conv { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 12px; }
@@ -123,6 +132,7 @@
   @media (max-width: 700px) {
     .kpis.k4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .abas { gap: 4px; padding: 6px 0; } .abas button { min-width: 0; padding: 8px 4px; font-size: 14px; } .abas .n { display: block; margin-left: 0; }
+    .cmp-g { grid-template-columns: minmax(0, 1fr); } .abas:has([data-aba=buf]) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); } .abas:has([data-aba=buf]) .n { display: inline; margin-left: 4px; }
     .conv-l { grid-template-columns: minmax(0, 1fr) auto; } .conv-l .cn { grid-column: 1 / -1; }
     .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } .kpis .kpi:last-child:nth-child(odd) { grid-column: 1 / -1; }
     .tarefa { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .tarefa > div:first-child { grid-column: 1 / -1; }
@@ -254,15 +264,16 @@ function desenhar() {
       <div class="data">${esc(ev.data ? I18N.data(ev.data, true) : ev.periodo || t('data_definir'))}${ev.horario ? ` · ${esc(ev.horario)}` : ''}${ev.local ? ` · ${esc(ev.local)}` : ''}</div>
       ${dias !== null ? `<div class="contagem">${dias > 1 ? t('faltam_dias', { n: dias }) : dias === 1 ? t('amanha') : dias === 0 ? t('hoje_e') : t('realizado')}</div>` : ''}
       ${ARQ ? `<div class="previa">${t('previa')}</div>` : ''}</div>
-    ${(D.degustacoes || []).map((d) => `<div class="card" style="display:flex;justify-content:space-between;align-items:center;gap:10px 16px;flex-wrap:wrap"><div style="min-width:0"><h2 style="margin:0">${t('dg_convite')}: ${esc(d.buffet)}</h2><div class="s">${esc(dBr(d.data))} · ${t('dg_resumo', { a: d.avaliados, b: d.total, c: d.escolhidos })}</div></div>
-      <a class="btn ${d.situacao === 'aberta' ? 'primario' : ''}" href="/degustacoes?id=${esc(d.id)}">${t(d.situacao === 'aberta' ? 'dg_abrir' : 'dg_ver')}</a></div>`).join('')}
+    ${(D.degustacoes || []).filter((d) => aba !== 'buf' && d.situacao === 'aberta' && d.avaliados < d.total).map((d) => `<div class="card cartao-deg"><div><h2>${t('dg_convite')}: ${esc(d.buffet)}</h2><div class="s">${esc(dBr(d.data))} · ${t('dg_resumo', { a: d.avaliados, b: d.total, c: d.escolhidos })}</div></div>
+      <a class="btn primario" href="/degustacoes?id=${esc(d.id)}">${t('dg_abrir')}</a></div>`).join('')}
     <div class="abas" role="tablist">
       ${c ? `<button role="tab" aria-selected="${aba === 'prep'}" data-aba="prep">${t('aba_prep')}<span class="n">(${pend})</span></button>` : ''}
       <button role="tab" aria-selected="${aba === 'forn'}" data-aba="forn">${t('aba_forn')}<span class="n">(${D.fornecedores.length})</span></button>
       ${D.convidados ? `<button role="tab" aria-selected="${aba === 'conv'}" data-aba="conv">${t('aba_conv')}<span class="n">(${D.convidados.resumo.convidados})</span></button>` : ''}
+      ${(D.degustacoes || []).length ? `<button role="tab" aria-selected="${aba === 'buf'}" data-aba="buf">${t('aba_buf')}<span class="n">(${D.degustacoes.length})</span></button>` : ''}
     </div>
     ${(D.alertas || []).some((a) => a.nivel !== 'info') ? `<div class="card"><h2>${t('atencao')}</h2><div id="alertas"></div></div>` : ''}
-    <div id="painel">${aba === 'conv' && D.convidados ? painelConv() : aba === 'prep' && c ? painelPrep(c) : painelForn()}</div>`;
+    <div id="painel">${aba === 'buf' && (D.degustacoes || []).length ? painelBuf() : aba === 'conv' && D.convidados ? painelConv() : aba === 'prep' && c ? painelPrep(c) : painelForn()}</div>`;
   const al = document.getElementById('alertas'); if (al) Acomp.alertas(al, D.alertas, { semInfo: true });
   const bd = document.getElementById('bd'); if (bd) Acomp.burndown(bd, D.burndown);
   const kb = document.getElementById('kb');
@@ -443,6 +454,39 @@ function cartaoForn(f) {
       <div class="acoes">${f.status !== 'Pago' ? `<button class="btn primario" data-pagar="${esc(f.id)}">${t('enviar_pag')}</button>` : ''}</div>
     </div>` : ''}
   </div>`;
+}
+
+// ---------------- Buffets: comparação das degustações ----------------
+const nota1 = (n) => Number(n).toLocaleString(I18N.locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+/** Uma linha por buffet; a maior barra fica em destaque (nos valores, a menor). */
+function barras(titulo, L, { max = 5, fmt = nota1, menor = false, ajuda = '' } = {}) {
+  const ns = L.map((x) => x.v).filter(Boolean); if (!ns.length) return '';
+  const alvo = menor ? Math.min(...ns) : Math.max(...ns); const destaca = ns.length > 1 && new Set(ns).size > 1;
+  return `<div class="cmp"><h3>${esc(titulo)}</h3>${ajuda ? `<p class="s">${ajuda}</p>` : ''}${L.map((x) => { const top = destaca && x.v === alvo;
+    return `<div class="cmp-l ${top ? 'top' : ''}"><span class="cmp-n">${esc(x.n)}</span><b>${x.v ? fmt(x.v) : '–'}</b><div class="barra"><i style="width:${x.v ? Math.max(2, (x.v / max) * 100) : 0}%"></i></div></div>`; }).join('')}</div>`;
+}
+function painelBuf() {
+  const B = D.degustacoes.slice().sort((a, b) => (b.media_escolhidos || b.media) - (a.media_escolhidos || a.media)); const varios = B.length > 1;
+  // o mesmo buffet provado duas vezes: a data diferencia
+  const rot = (d) => (B.filter((x) => x.buffet === d.buffet).length > 1 ? `${d.buffet} (${dBr(d.data)})` : d.buffet);
+  const cats = []; for (const d of B) for (const c of d.categorias) if (!cats.some((x) => x.chave === c.chave)) cats.push(c);
+  const comuns = cats.filter((c) => B.filter((d) => d.categorias.some((x) => x.chave === c.chave && x.media)).length > 1);
+  const qtd = (D.convidados && D.convidados.resumo.limite_contrato) || 0;
+  const vs = B.map((d) => ({ n: rot(d), v: d.valor_pessoa })); const maior = Math.max(...vs.map((x) => x.v || 0));
+  return `${varios ? `<div class="card"><h2>${t('bf_tit')}</h2><p class="s" style="margin:0">${t('bf_ajuda')}</p>
+      ${barras(t('bf_escolhidos'), B.map((d) => ({ n: rot(d), v: d.media_escolhidos })))}
+      ${barras(t('bf_todos'), B.map((d) => ({ n: rot(d), v: d.media })))}
+      ${barras(t('bf_valor'), vs, { max: maior, fmt: moeda, menor: true })}
+    </div>
+    ${comuns.length ? `<div class="card"><h2>${t('bf_categorias')}</h2><div class="cmp-g">${comuns.map((c) => barras(c.nome, B.map((d) => ({ n: rot(d), v: (d.categorias.find((x) => x.chave === c.chave) || {}).media })))).join('')}</div></div>` : ''}`
+    : `<div class="card"><p class="s" style="margin:0">${t('bf_so_um')}</p></div>`}
+    <div class="buf-g">${B.map((d) => `<article class="card buf"><h2>${esc(d.buffet)}</h2><div class="s">${esc(dBr(d.data))} · ${t('dg_resumo', { a: d.avaliados, b: d.total, c: d.escolhidos })}</div>
+      ${varios ? '' : `${barras(t('bf_escolhidos'), [{ n: '', v: d.media_escolhidos }])}${barras(t('bf_todos'), [{ n: '', v: d.media }])}`}
+      ${d.valor_pessoa ? `<div class="linha" style="margin-top:8px"><span>${t('bf_valor')}</span><b>${moeda(d.valor_pessoa)}</b></div>${qtd ? `<div class="linha"><span>${t('bf_total', { n: qtd })}</span><b>${moeda(d.valor_pessoa * qtd)}</b></div>` : ''}` : `<p class="s" style="margin:8px 0 0">${t('bf_sem_valor')}</p>`}
+      ${d.inclui ? `<h4>${t('bf_inclui')}</h4><p>${esc(d.inclui)}</p>` : ''}
+      ${d.pratos_escolhidos.length ? `<details ${varios ? '' : 'open'}><summary>${t('bf_pratos', { n: d.pratos_escolhidos.length })}</summary><ul>${d.pratos_escolhidos.map((p) => `<li>${esc(p)}</li>`).join('')}</ul></details>` : ''}
+      ${d.ajustes.length ? `<details><summary>${t('bf_ajustes', { n: d.ajustes.length })}</summary><ul>${d.ajustes.map((x) => `<li><b>${esc(x.prato)}:</b> ${esc(x.texto)}</li>`).join('')}</ul></details>` : ''}
+      <a class="btn" href="/degustacoes?id=${esc(d.id)}">${t(d.situacao === 'aberta' ? 'dg_abrir' : 'dg_ver')}</a></article>`).join('')}</div>`;
 }
 
 // ---------------- Convidados ----------------

@@ -160,6 +160,20 @@ function unidade() {
     r = await gerir({ ...base, texto: semRolinho, motivo: 'saiu do cardápio' }); assert.strictEqual(r.j.total, 6);
     ok('editar o cardápio mantém as notas; tirar prato já avaliado pede motivo');
 
+    // comparação dos buffets na área do casal: médias, categorias em comum e valor por convidado
+    assert.strictEqual((await gerir({ op: 'criar', arquivo: arqA, buffet: 'Outro Buffet', data: '2032-02-10', texto: CARDAPIO, valor_pessoa: 'caro' })).status, 400, 'valor inválido');
+    r = await gerir({ op: 'criar', arquivo: arqA, buffet: 'Outro Buffet', data: '2032-02-10', texto: CARDAPIO, valor_pessoa: '1.230,50', inclui: ' equipe  e louças ' });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.j)); const id2 = r.j.id; const p2 = r.j.categorias[0].pratos; const q2 = r.j.pessoas[0].id;
+    await aval({ op: 'nota', id: id2, prato: p2[0].id, pessoa: q2, n: 4 }); await aval({ op: 'nota', id: id2, prato: p2[1].id, pessoa: q2, n: 1 }); await aval({ op: 'escolha', id: id2, prato: p2[0].id, valor: 'sim' });
+    const cmp = (await pedir('GET', '/api/meu-evento', { cookie: CASAL })).j.degustacoes; assert.strictEqual(cmp.length, 2);
+    const o = cmp.find((x) => x.id === id2); assert.strictEqual(o.media, 2.5); assert.strictEqual(o.media_escolhidos, 4); assert.strictEqual(o.valor_pessoa, 1230.5); assert.strictEqual(o.inclui, 'equipe e louças');
+    assert.deepStrictEqual(o.pratos_escolhidos, ['Canapé de Teste']); assert.strictEqual(o.categorias[0].chave, cmp.find((x) => x.id === id).categorias[0].chave, 'categorias de buffets diferentes casam pelo nome');
+    r = await gerir({ op: 'editar', id: id2, buffet: 'Outro Buffet', data: '2032-02-10', texto: CARDAPIO }); assert.strictEqual(r.j.valor_pessoa, 1230.5, 'editar sem mandar o valor mantém');
+    assert.strictEqual((await gerir({ op: 'editar', id: id2, buffet: 'Outro Buffet', data: '2032-02-10', texto: CARDAPIO, valor_pessoa: '' })).j.valor_pessoa, null);
+    assert.strictEqual((await pedir('GET', '/api/meu-evento', { cookie: CASAL_B })).j.degustacoes.length, 0, 'outro casal não vê');
+    assert.strictEqual((await gerir({ op: 'apagar', id: id2, motivo: 'fim da comparação' }, ADMIN)).status, 200);
+    ok('comparação dos buffets: médias, escolhidos, categorias, valor por convidado; só do próprio casal');
+
     // 6) relatório na pasta do casal, finalizar, reabrir, apagar, registro
     r = await pedir('GET', `/api/degustacoes/relatorio.pdf?id=${id}`, { cookie: CASAL, binario: true });
     assert.strictEqual(r.status, 200); assert.strictEqual(r.buf.slice(0, 5).toString(), '%PDF-');

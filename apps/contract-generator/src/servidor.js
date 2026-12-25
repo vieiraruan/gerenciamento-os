@@ -885,7 +885,7 @@ function casalDaDegustacao(d) {
 function verDegustacao(d, u) {
   const c = casalDaDegustacao(d); const equipe = !ehCasal(u);
   return {
-    id: d.id, rev: d.rev, ...c, buffet: d.buffet, data: d.data, situacao: d.situacao, pessoas: d.pessoas.map((p) => ({ ...p, avaliou: deg.pessoaAvaliou(d, p.id) })),
+    id: d.id, rev: d.rev, ...c, buffet: d.buffet, data: d.data, valor_pessoa: d.valor_pessoa || null, inclui: d.inclui || '', situacao: d.situacao, pessoas: d.pessoas.map((p) => ({ ...p, avaliou: deg.pessoaAvaliou(d, p.id) })),
     ...deg.resultado(d), equipe, pode_apagar: !u || u.papel === 'admin', pode_editar: d.situacao === 'aberta',
     relatorio: equipe ? d.relatorio : null, ...(equipe ? { arquivo: d.arquivo, texto: deg.paraTexto(d.categorias) } : {}),
   };
@@ -927,7 +927,7 @@ function avaliarDegustacao(corpo, u) {
 async function gerirDegustacao(corpo, u) {
   if (corpo.op === 'criar') {
     const { arquivo, campos } = contratoDe(corpo.arquivo);
-    const d = deg.criar({ arquivo, buffet: corpo.buffet, data: corpo.data, texto: corpo.texto, nomes: conv.ladosDoCasal(campos.evento_nomes), autor: u?.email || 'computador' });
+    const d = deg.criar({ arquivo, buffet: corpo.buffet, data: corpo.data, valor_pessoa: corpo.valor_pessoa, inclui: corpo.inclui, texto: corpo.texto, nomes: conv.ladosDoCasal(campos.evento_nomes), autor: u?.email || 'computador' });
     if (corpo.guardar) deg.guardarCardapio(DADOS, d.buffet, d.categorias);
     deg.gravar(DADOS, d);
     anotar({ acao: 'degustacao:criar', casal: casalTxt(d), resumo: `Degustação criada: ${d.buffet}`, dados: { id: d.id } });
@@ -1134,7 +1134,7 @@ function meuEvento(pedidoArquivo, { carregarFin = null, admin = false, idioma = 
     proximos: r ? r.proximos.slice(0, 6) : [],
     atrasados: r ? r.atrasados : [],
     convidados: convidadosDoCasal(arquivo, campos, equipe),
-    degustacoes: deg.listar(DADOS, arquivo).map(resumoDegustacao),
+    degustacoes: deg.listar(DADOS, arquivo).map((d) => ({ id: d.id, buffet: d.buffet, data: d.data, situacao: d.situacao, ...deg.comparativo(d) })),
   };
   if (admin) {
     const cat = pedidos.catalogo();
