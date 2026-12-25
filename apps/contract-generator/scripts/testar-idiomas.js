@@ -135,7 +135,10 @@ async function servidor() {
     r = await pedir('GET', '/local.js'); assert.match(r.j, /IdiomaLocal/); assert.match(String(r.h['content-type']), /javascript/);
     r = await pedir('GET', '/entrar?erro=tentativas', { headers: { Cookie: 'lotus_idioma=en' } }); assert.match(r.j, /Too many attempts/);
     r = await pedir('GET', '/entrar?erro=<script>x</script>'); assert.ok(!/<script>x/.test(r.j), 'mensagem de erro sempre escapada');
-    r = await pedir('POST', '/auth/senha', { form: { email: 'ana@exemplo.com', senha: '000' } }); assert.match(r.h.location, /erro=credenciais/);
+    r = await pedir('GET', '/entrar', { headers: { Cookie: 'lotus_idioma=fr' } });
+    assert.match(r.j, /Mariés : connectez-vous avec le compte Google/, 'só Google: explicação no idioma');
+    assert.ok(!/action="\/auth\/senha"/.test(r.j), 'sem formulário de e-mail e senha');
+    r = await pedir('POST', '/auth/senha', { form: { email: 'ana@exemplo.com', senha: '000' } }); assert.strictEqual(r.h.location, '/entrar', 'e-mail e senha desligado');
     ok('tela de entrar do casal: ?idioma, cookie, país (lotus_local) e idioma do navegador; erros por código e traduzidos');
 
     r = await pedir('GET', '/api/meu-evento?idioma=en', { cookie: CASAL });

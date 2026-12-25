@@ -74,7 +74,11 @@ async function entrar(email, opcoes = {}) {
     await t('sem sessão: página vai para o Google, API responde 401', async () => {
       assert.strictEqual((await pedir('GET', '/')).status, 302);
       assert.strictEqual((await pedir('GET', '/api/contratos')).status, 401);
-      assert.strictEqual((await pedir('GET', '/entrar')).status, 200);
+      const ent = await pedir('GET', '/entrar');
+      assert.strictEqual(ent.status, 200);
+      assert.ok(!/action="\/auth\/senha"/.test(ent.corpo), 'só Google'); assert.match(ent.corpo, /href="\/auth\/google/);
+      assert.strictEqual((await pedir('POST', '/auth/senha')).headers.location, '/entrar', 'e-mail e senha do casal desligado');
+      assert.strictEqual((await pedir('GET', '/auth/nova-senha')).headers.location, '/entrar');
       assert.strictEqual((await pedir('GET', '/saude')).status, 200);
     });
     await t('state errado é recusado', async () => {
@@ -115,7 +119,7 @@ async function entrar(email, opcoes = {}) {
       assert.match(decodeURIComponent((await entrar('gui.casal@gmail.com')).headers.location), /não tem acesso/, 'bloqueado não volta pelo Google');
       assert.strictEqual((await pedir('GET', '/api/eu', { cookie: cookiesDe(r) })).status, 401, 'sessão do bloqueado cai');
       const pag = (await pedir('GET', '/entrar')).corpo;
-      assert.match(pag, /mesmo e-mail do contrato/); assert.ok(!/equipe da Tayná<\/span>/.test(pag), 'o Google não aparece só como "equipe da Tayná"');
+      assert.match(pag, /mesmo e-mail que está no contrato/); assert.ok(!/equipe da Tayná<\/span>/.test(pag), 'o Google não aparece só como "equipe da Tayná"');
     });
     await t('rotas do computador (abrir pasta, encerrar) bloqueadas online', async () => {
       assert.strictEqual((await pedir('POST', '/api/encerrar', { cookie: admin, corpo: {} })).status, 403);

@@ -1391,7 +1391,7 @@ const rotas = {
   // usuários do Lotus online (só admin)
   'GET /api/usuarios': () => ({
     login: AUTH.ativo,
-    usuarios: AUTH.usuarios.listar().map((u) => ({ ...u, tem_senha: u.papel === 'casal' && AUTH.senhas.tem(u.email) })),
+    usuarios: AUTH.usuarios.listar().map((u) => ({ ...u, tem_senha: Boolean(AUTH.senhaCasal) && u.papel === 'casal' && AUTH.senhas.tem(u.email) })),
     casais: listarTxt(DADOS).filter((c) => c.campos.numero_os).map((c) => ({ arquivo: c.arquivo, numero_os: c.campos.numero_os, casal: c.campos.evento_nomes || c.arquivo })),
   }),
   'POST /api/usuarios': (q, corpo, u) => {
@@ -1409,7 +1409,7 @@ const rotas = {
       if (u && !u.local && corpo.email && corpo.email.toLowerCase() === u.email && corpo.papel !== 'admin') throw new Error('Você não pode tirar o próprio perfil de admin.');
       AUTH.usuarios.salvar(corpo, u?.email);
     }
-    return { ok: true, usuarios: AUTH.usuarios.listar().map((u) => ({ ...u, tem_senha: u.papel === 'casal' && AUTH.senhas.tem(u.email) })) };
+    return { ok: true, usuarios: AUTH.usuarios.listar().map((u) => ({ ...u, tem_senha: Boolean(AUTH.senhaCasal) && u.papel === 'casal' && AUTH.senhas.tem(u.email) })) };
   },
 
   'GET /api/fornecedores': () => fin.listarFornecedores(DADOS),

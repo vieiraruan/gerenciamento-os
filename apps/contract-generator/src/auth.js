@@ -48,6 +48,8 @@ function configuracao(env = process.env) {
     clientId: env.GOOGLE_CLIENT_ID || '',
     clientSecret: env.GOOGLE_CLIENT_SECRET || '',
     segredo: env.LOTUS_SESSAO_SEGREDO || '',
+    // casal com e-mail + senha (1º acesso com o CPF): desligado desde 25/12/2026 — todos entram pelo Google
+    senhaCasal: /^(1|sim|true)$/i.test(env.LOTUS_SENHA_CASAL || ''),
     admins: String(env.LOTUS_ADMINS || '').split(/[,;\s]+/).map(normEmail).filter(Boolean),
     // só para testes automáticos (servidor falso do Google)
     tokenUrl: env.LOTUS_TESTE_TOKEN_URL || 'https://oauth2.googleapis.com/token',
@@ -303,7 +305,9 @@ function criarAuth({ arquivoUsuarios, arquivoSenhas, env = process.env, casalPor
     const chave = `${req.method} ${url.pathname}`;
 
     // ---- rotas do próprio login ----
-    if (chave === 'GET /entrar') { const i = idiomaDe(req, url); return html(res, 200, paginaEntrar(url.searchParams.get('erro'), url.searchParams.get('email'), destinoSeguro(url.searchParams.get('voltar')), i.lang), i), { fim: true }; }
+    if (chave === 'GET /entrar') { const i = idiomaDe(req, url); return html(res, 200, paginaEntrar(url.searchParams.get('erro'), url.searchParams.get('email'), destinoSeguro(url.searchParams.get('voltar')), i.lang, c.senhaCasal), i), { fim: true }; }
+    // e-mail + senha desligado: as rotas antigas só levam de volta para a tela de entrar (com o Google)
+    if (!c.senhaCasal && /^(GET|POST) \/auth\/(senha|nova-senha)$/.test(chave)) { redirecionar(res, '/entrar'); return { fim: true }; }
     if (chave === 'GET /auth/google') {
       const estado = { s: aleatorio(), n: aleatorio(), v: aleatorio(48), r: destinoSeguro(url.searchParams.get('voltar')), exp: Math.floor(Date.now() / 1000) + 600 };
       const desafio = b64url(crypto.createHash('sha256').update(estado.v).digest());
@@ -417,7 +421,7 @@ function criarAuth({ arquivoUsuarios, arquivoSenhas, env = process.env, casalPor
     return { usuario };
   }
 
-  return { ativo: c.ativo, usuarios, senhas, tratar, permitido };
+  return { ativo: c.ativo, senhaCasal: c.senhaCasal, usuarios, senhas, tratar, permitido };
 }
 
 // ---------------------------------------------------------------------------
@@ -441,6 +445,7 @@ const ESTILO = `<style>
   form.casal input { font: inherit; font-size: 16px; padding: 10px 12px; border: 1px solid #d9c9c0; border-radius: 8px; }
   form.casal button { margin-top: 4px; padding: 12px; border: 0; border-radius: 8px; background: #824634; color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
   form.casal .dica { font-size: 12.5px; color: #7b6f6a; text-align: center; }
+  .tit-g { font-weight: 700; color: #824634; margin: 0 0 12px; }
   .ou { display: flex; align-items: center; gap: 10px; color: #9a8d88; font-size: 12px; text-transform: uppercase; letter-spacing: .5px; margin: 20px 0 12px; }
   .ou::before, .ou::after { content: ""; flex: 1; border-top: 1px solid #eadcd4; }
 </style>`;
@@ -458,7 +463,7 @@ var dom=/(^|\\.)taynaalvesassessoria\\.com\\.br$/.test(location.hostname)?'; Dom
 document.cookie='lotus_local='+l+'; Path=/; SameSite=Lax'+dom+(location.protocol==='https:'?'; Secure':'');
 if(l!=='${lang}'&&!sessionStorage.getItem('lotus_local_ok')){sessionStorage.setItem('lotus_local_ok','1');location.reload();}
 }catch(e){}})();</script>`;
-function paginaEntrar(erro, email, voltar = '/', lang = 'pt') {
+function paginaEntrar(erro, email, voltar = '/', lang = 'pt', senhaCasal = false) {
   const t = (k) => idiomas.t(lang, k);
   const htmlLang = idiomas.LOCALE[lang] || 'pt-BR';
   return `<!DOCTYPE html><html lang="${htmlLang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -466,17 +471,17 @@ function paginaEntrar(erro, email, voltar = '/', lang = 'pt') {
 ${seletorIdioma(lang, '/entrar')}
 <img src="/marca/logo.png" alt="Tayná Alves Assessoria e Produção"><h1>Lotus</h1><div class="sub">${t('entrar.sub')}</div>
 ${erro ? `<div class="erro" role="alert">${esc(textoErro(erro, lang))}</div>` : ''}
-<form class="casal" id="casal" method="post" action="/auth/senha">
+${senhaCasal ? `<form class="casal" id="casal" method="post" action="/auth/senha">
   <div class="tit">${t('entrar.casal')}</div>
   <label>${t('entrar.email')}<input name="email" type="email" autocomplete="username" required value="${esc(email || '')}"></label>
   <label>${t('entrar.senha')}<input name="senha" type="password" autocomplete="current-password" required></label>
   <button type="submit">${t('entrar.botao')}</button>
   <div class="dica">${t('entrar.dica')}</div>
 </form>
-<div class="ou"><span>${t('entrar.ou')}</span></div>
+<div class="ou"><span>${t('entrar.ou')}</span></div>` : `<div class="tit-g">${t('entrar.casal')} · ${t('entrar.equipe')}</div>`}
 <a class="google" href="/auth/google${voltar && voltar !== '/' ? `?voltar=${encodeURIComponent(voltar)}` : ''}">${G} ${t('entrar.google')}</a>
-<div class="nota" style="margin-top:8px">${t('entrar.google_dica')}</div>
-<div class="nota">${t('entrar.esqueceu')} · <a href="/privacidade" style="color:inherit">${t('entrar.privacidade')}</a></div></div></body></html>`;
+<div class="nota" style="margin-top:8px">${t(senhaCasal ? 'entrar.google_dica' : 'entrar.so_google')}</div>
+<div class="nota">${senhaCasal ? `${t('entrar.esqueceu')} · ` : ''}<a href="/privacidade" style="color:inherit">${t('entrar.privacidade')}</a></div></div></body></html>`;
 }
 function paginaNovaSenha(pend, erro, lang = 'pt') {
   const t = (k) => idiomas.t(lang, k);

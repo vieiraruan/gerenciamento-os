@@ -23,7 +23,7 @@ fs.writeFileSync(path.join(dados, 'sequencias.json'), JSON.stringify({ AS: 10, C
 fs.writeFileSync(path.join(dados, 'usuarios.json'), JSON.stringify({ usuarios: [] }));
 
 const SEGREDO = 'y'.repeat(40); const PORTA = 3394; const URL_LOTUS = `http://localhost:${PORTA}`;
-const env = { ...process.env, LOTUS_LOGIN: '1', LOTUS_URL: URL_LOTUS, GOOGLE_CLIENT_ID: 'c', GOOGLE_CLIENT_SECRET: 's',
+const env = { ...process.env, LOTUS_LOGIN: '1', LOTUS_SENHA_CASAL: '1', LOTUS_URL: URL_LOTUS, GOOGLE_CLIENT_ID: 'c', GOOGLE_CLIENT_SECRET: 's',
   LOTUS_SESSAO_SEGREDO: SEGREDO, LOTUS_ADMINS: 'tayna@exemplo.com', CONTRATOS_DADOS: dados, CONTRATOS_SAIDA: saida,
   SEM_ATUALIZAR: '1', PORTA: String(PORTA), HOST: '127.0.0.1', LOTUS_TESTE: '1', LOTUS_AUTOMATICOS: '0', LOTUS_ALERTAS: '' };
 const ADMIN = `lotus_sessao=${encodeURIComponent(assinar(SEGREDO, { email: 'tayna@exemplo.com', nome: 'T', foto: '', v: 1, exp: Math.floor(Date.now() / 1000) + 600 }))}`;
