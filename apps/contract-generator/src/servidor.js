@@ -534,7 +534,9 @@ function casalPorEmail(email) {
   achados.sort((a, b) => ((a.quando >= hoje) === (b.quando >= hoje) ? (a.quando >= hoje ? a.quando - b.quando : b.quando - a.quando) : (a.quando >= hoje ? -1 : 1)));
   return achados[0] || null;
 }
-const AUTH = criarAuth({ arquivoUsuarios: path.join(DADOS, 'usuarios.json'), casalPorEmail, casalPorArquivo: dadosAcessoCasal });
+const AUTH = criarAuth({ arquivoUsuarios: path.join(DADOS, 'usuarios.json'), casalPorEmail, casalPorArquivo: dadosAcessoCasal,
+  // link de acesso por e-mail (casais sem Google/Microsoft): sai pelo e-mail da empresa, pelo script do Google
+  enviarEmail: (d) => planilhaGoogle.chamar(DADOS, 'email', { ...d, nome_remetente: 'Tayná Alves Assessoria' }) });
 
 // ---------------------------------------------------------------------------
 // Cronograma (marcar tarefa) e área do casal

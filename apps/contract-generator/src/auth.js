@@ -48,6 +48,10 @@ function configuracao(env = process.env) {
     clientId: env.GOOGLE_CLIENT_ID || '',
     clientSecret: env.GOOGLE_CLIENT_SECRET || '',
     segredo: env.LOTUS_SESSAO_SEGREDO || '',
+    // Entrar com Microsoft (contas pessoais: Hotmail, Outlook, Live): só aparece com as duas variáveis
+    msClientId: env.MICROSOFT_CLIENT_ID || '',
+    msClientSecret: env.MICROSOFT_CLIENT_SECRET || '',
+    msTokenUrl: env.LOTUS_TESTE_TOKEN_URL_MS || 'https://login.microsoftonline.com/consumers/oauth2/v2.0/token',
     // casal com e-mail + senha (1º acesso com o CPF): desligado desde 25/12/2026 — todos entram pelo Google
     senhaCasal: /^(1|sim|true)$/i.test(env.LOTUS_SENHA_CASAL || ''),
     admins: String(env.LOTUS_ADMINS || '').split(/[,;\s]+/).map(normEmail).filter(Boolean),
@@ -224,10 +228,28 @@ function conferirIdToken(idToken, { clientId, nonce, agora = Math.floor(Date.now
   return { email: normEmail(d.email), nome: d.name || '', foto: d.picture || '' };
 }
 
+/** id_token da Microsoft: só contas pessoais (Hotmail/Outlook/Live), cujo e-mail a Microsoft já confirmou. */
+const MS_CONSUMIDORES = '9188040d-6c67-4c5b-b112-36a304b66dad';
+function conferirIdTokenMicrosoft(idToken, { clientId, nonce, agora = Math.floor(Date.now() / 1000) }) {
+  const partes = String(idToken || '').split('.');
+  if (partes.length !== 3) throw new Error('Resposta da Microsoft sem identificação.');
+  const d = JSON.parse(deB64url(partes[1]).toString('utf8'));
+  if (d.tid !== MS_CONSUMIDORES || d.iss !== `https://login.microsoftonline.com/${MS_CONSUMIDORES}/v2.0`) {
+    throw new Error('Use uma conta pessoal da Microsoft (Hotmail, Outlook ou Live).');
+  }
+  const aud = Array.isArray(d.aud) ? d.aud : [d.aud];
+  if (!aud.includes(clientId)) throw new Error('Identificação emitida para outro aplicativo.');
+  if (!d.exp || d.exp < agora - 60) throw new Error('Identificação vencida.');
+  if (d.nonce !== nonce) throw new Error('Identificação não corresponde a este login.');
+  const email = d.email || (String(d.preferred_username || '').includes('@') ? d.preferred_username : '');
+  if (!email) throw new Error('A Microsoft não informou o e-mail da conta.');
+  return { email: normEmail(email), nome: d.name || '', foto: '' };
+}
+
 // ---------------------------------------------------------------------------
 // Permissões por perfil
 // ---------------------------------------------------------------------------
-const PUBLICO = [/^GET \/(entrar|sair|privacidade)$/, /^GET \/auth\/google(\/retorno)?$/, /^POST \/sair$/, /^GET \/marca\/(logo|icone)\.png$/, /^GET \/(movel\.(css|js)|campos\.js|acompanhamento\.js|motivo\.js|idioma\.js|local\.js)$/, /^GET \/saude$/,
+const PUBLICO = [/^GET \/(entrar|sair|privacidade)$/, /^GET \/auth\/(google|microsoft)(\/retorno)?$/, /^(GET|POST) \/auth\/link$/, /^POST \/auth\/link\/entrar$/, /^POST \/sair$/, /^GET \/marca\/(logo|icone)\.png$/, /^GET \/(movel\.(css|js)|campos\.js|acompanhamento\.js|motivo\.js|idioma\.js|local\.js)$/, /^GET \/saude$/,
   // formulário do site (taynaalvesassessoria.com.br): pedido de orçamento e de horário com a Tayná
   /^GET \/api\/publico\/(servicos|horarios|datas)$/, /^POST \/api\/publico\/(orcamento|agenda)$/];
 const EQUIPE = [
@@ -263,7 +285,7 @@ function permitido(papel, chave) {
  *   contrato; na hora criam uma senha própria (o CPF deixa de valer).
  * @returns {{ ativo, usuarios, senhas, tratar(req, res, url): Promise<{fim?: true, usuario?: object}> }}
  */
-function criarAuth({ arquivoUsuarios, arquivoSenhas, env = process.env, casalPorEmail = () => null, casalPorArquivo = () => null }) {
+function criarAuth({ arquivoUsuarios, arquivoSenhas, env = process.env, casalPorEmail = () => null, casalPorArquivo = () => null, enviarEmail = null }) {
   const c = configuracao(env);
   const usuarios = criarUsuarios(arquivoUsuarios, c.admins);
   const senhas = criarSenhas(arquivoSenhas || path.join(path.dirname(arquivoUsuarios), 'acessos-casais.json'));
@@ -284,6 +306,38 @@ function criarAuth({ arquivoUsuarios, arquivoSenhas, env = process.env, casalPor
   };
   const seguro = c.url.startsWith('https://');
   const retorno = `${c.url}/auth/google/retorno`;
+  const PROVEDORES = {
+    google: { nome: 'Google', authUrl: 'https://accounts.google.com/o/oauth2/v2/auth', tokenUrl: c.tokenUrl, clientId: c.clientId, clientSecret: c.clientSecret,
+      retorno, conferir: conferirIdToken, ativo: true },
+    microsoft: { nome: 'Microsoft', authUrl: 'https://login.microsoftonline.com/consumers/oauth2/v2.0/authorize', tokenUrl: c.msTokenUrl,
+      clientId: c.msClientId, clientSecret: c.msClientSecret, retorno: `${c.url}/auth/microsoft/retorno`, conferir: conferirIdTokenMicrosoft,
+      ativo: Boolean(c.msClientId && c.msClientSecret) },
+  };
+  // link de acesso por e-mail (casais sem Google/Microsoft): uso único, 30 minutos
+  const LINK_MIN = 30;
+  const linksUsados = new Map();
+  const linkUsado = (n) => { const agora = Date.now(); for (const [k, exp] of linksUsados) if (exp < agora) linksUsados.delete(k); return linksUsados.has(n); };
+  /** Quem pode receber link: casal do contrato (1º ou 2º contratante) ou casal já liberado; nunca equipe/admin nem bloqueado. */
+  const casalParaLink = (email) => {
+    const bruto = usuarios.listar().find((x) => x.email === email);
+    if (bruto) return !bruto.bloqueado && bruto.papel === 'casal' ? { arquivo: bruto.casal, nome: bruto.nome || '' } : null;
+    const casal = casalPorEmail(email);
+    return casal && casal.arquivo ? { arquivo: casal.arquivo, nome: casal.nome || '' } : null;
+  };
+  /** Depois que o Google/Microsoft (ou o link do e-mail) confirmou o e-mail: entra, criando o acesso do casal no 1º acesso. */
+  const entrarComEmail = (res, ident, destinoPedido, origem, extra = []) => {
+    let u = usuarios.obter(ident.email);
+    // casal com o e-mail do contrato: primeiro acesso direto. Usuário bloqueado ou de outro perfil continua sem entrar.
+    if (!u && !usuarios.listar().some((x) => x.email === String(ident.email).toLowerCase())) {
+      const casal = casalPorEmail(ident.email);
+      if (casal && casal.arquivo) u = usuarios.salvar({ email: String(ident.email).toLowerCase(), nome: casal.nome || ident.nome || '', papel: 'casal', casal: casal.arquivo }, `primeiro acesso do casal (${origem})`);
+    }
+    if (!u) return null;
+    const sessao = assinar(c.segredo, { email: u.email, nome: ident.nome || u.nome || '', foto: ident.foto || '', v: u.versao || 1, exp: Math.floor(Date.now() / 1000) + DURACAO_SESSAO });
+    const destino = u.papel === 'casal' && (!destinoPedido || destinoPedido === '/') ? '/meu-evento' : (destinoPedido || '/');
+    redirecionar(res, destino, [...extra, cookie(COOKIE_SESSAO, sessao, { maxAge: DURACAO_SESSAO, seguro })]);
+    return u;
+  };
   const LOCAL = { email: 'local', nome: 'Este computador', papel: 'admin', local: true };
 
   const html = (res, status, corpo, extra = {}) => { res.writeHead(status, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Language': extra.lang || 'pt', ...(extra.cookie ? { 'Set-Cookie': extra.cookie } : {}) }); res.end(corpo); };
@@ -305,45 +359,85 @@ function criarAuth({ arquivoUsuarios, arquivoSenhas, env = process.env, casalPor
     const chave = `${req.method} ${url.pathname}`;
 
     // ---- rotas do próprio login ----
-    if (chave === 'GET /entrar') { const i = idiomaDe(req, url); return html(res, 200, paginaEntrar(url.searchParams.get('erro'), url.searchParams.get('email'), destinoSeguro(url.searchParams.get('voltar')), i.lang, c.senhaCasal), i), { fim: true }; }
-    // e-mail + senha desligado: as rotas antigas só levam de volta para a tela de entrar (com o Google)
-    if (!c.senhaCasal && /^(GET|POST) \/auth\/(senha|nova-senha)$/.test(chave)) { redirecionar(res, '/entrar'); return { fim: true }; }
-    if (chave === 'GET /auth/google') {
-      const estado = { s: aleatorio(), n: aleatorio(), v: aleatorio(48), r: destinoSeguro(url.searchParams.get('voltar')), exp: Math.floor(Date.now() / 1000) + 600 };
-      const desafio = b64url(crypto.createHash('sha256').update(estado.v).digest());
-      const q = new URLSearchParams({
-        client_id: c.clientId, redirect_uri: retorno, response_type: 'code', scope: 'openid email profile',
-        state: estado.s, nonce: estado.n, code_challenge: desafio, code_challenge_method: 'S256', prompt: 'select_account',
-      });
-      redirecionar(res, `https://accounts.google.com/o/oauth2/v2/auth?${q}`, [cookie(COOKIE_OAUTH, assinar(c.segredo, estado), { maxAge: 600, seguro })]);
+    if (chave === 'GET /entrar') { const i = idiomaDe(req, url); return html(res, 200, paginaEntrar(url.searchParams.get('erro'), url.searchParams.get('email'), destinoSeguro(url.searchParams.get('voltar')), i.lang, c.senhaCasal, { microsoft: PROVEDORES.microsoft.ativo, link: Boolean(enviarEmail), aviso: url.searchParams.get('aviso') }), i), { fim: true }; }
+    // ---- link de acesso por e-mail ----
+    if (chave === 'POST /auth/link') {
+      const ip = req.headers['x-forwarded-for']?.split(',')[0].trim() || req.socket.remoteAddress || '';
+      const f = await lerForm(req);
+      const email = normEmail(f.email);
+      const i = idiomaDe(req, url);
+      if (!origemOk(req) || !enviarEmail) { redirecionar(res, '/entrar'); return { fim: true }; }
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { redirecionar(res, `/entrar?erro=link_email#link`); return { fim: true }; }
+      if (bloqueado(`link-ip:${ip}`) || bloqueado(`link:${email}`)) { redirecionar(res, '/entrar?erro=tentativas#link'); return { fim: true }; }
+      errou(`link-ip:${ip}`); errou(`link:${email}`);
+      const casal = casalParaLink(email);
+      if (casal) {
+        const token = assinar(c.segredo, { tipo: 'link', email, n: aleatorio(), r: destinoSeguro(f.voltar), exp: Math.floor(Date.now() / 1000) + LINK_MIN * 60 });
+        const link = `${c.url}/auth/link?t=${encodeURIComponent(token)}`;
+        const t = (k, v) => idiomas.t(i.lang, k).replace('{min}', String(LINK_MIN)).replace('{nome}', v || '');
+        const esc2 = (x) => String(x).replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+        const html2 = `<div style="font-family:Arial,sans-serif;font-size:15px;color:#2b2220;max-width:520px">
+<p>${esc2(t('link.ola', casal.nome))}</p><p>${esc2(t('link.texto'))}</p>
+<p style="margin:24px 0"><a href="${esc2(link)}" style="background:#824634;color:#fff;text-decoration:none;padding:12px 22px;border-radius:8px;font-weight:bold">${esc2(t('link.botao'))}</a></p>
+<p style="font-size:13px;color:#6f625d">${esc2(t('link.validade'))}</p><p style="font-size:13px;color:#6f625d">${esc2(t('link.ignorar'))}</p>
+<p style="font-size:13px;color:#6f625d">Tayná Alves Assessoria e Produção</p></div>`;
+        let r;
+        try { r = await enviarEmail({ para: email, assunto: t('link.assunto'), html: html2, texto: `${t('link.ola', casal.nome)}\n\n${t('link.texto')}\n${link}\n\n${t('link.validade')}\n${t('link.ignorar')}` }); } catch (e) { r = { erro: e.message }; }
+        if (!r || r.erro || r.pendente) { redirecionar(res, '/entrar?erro=link_envio#link'); return { fim: true }; }
+      }
+      // mesma resposta para e-mail com ou sem acesso (não revela quem é cliente)
+      redirecionar(res, `/entrar?aviso=link&email=${encodeURIComponent(email)}#link`);
       return { fim: true };
     }
-    if (chave === 'GET /auth/google/retorno') {
+    if (chave === 'GET /auth/link') {
+      // o link do e-mail abre esta página; só o botão (POST) entra — leitores de e-mail que "visitam" links não gastam o acesso
+      const i = idiomaDe(req, url);
+      const tok = url.searchParams.get('t') || '';
+      const d = conferir(c.segredo, tok);
+      if (!d || d.tipo !== 'link' || linkUsado(d.n)) { redirecionar(res, '/entrar?erro=link_expirou#link'); return { fim: true }; }
+      return html(res, 200, paginaLink(tok, d.email, i.lang), i), { fim: true };
+    }
+    if (chave === 'POST /auth/link/entrar') {
+      const f = await lerForm(req);
+      const d = conferir(c.segredo, f.t);
+      if (!origemOk(req) || !d || d.tipo !== 'link' || linkUsado(d.n)) { redirecionar(res, '/entrar?erro=link_expirou#link'); return { fim: true }; }
+      linksUsados.set(d.n, (d.exp + 60) * 1000);
+      if (!casalParaLink(d.email)) { redirecionar(res, `/entrar?erro=${encodeURIComponent(`O e-mail ${d.email} não tem acesso ao Lotus. Peça para a Tayná liberar.`)}`); return { fim: true }; }
+      if (!entrarComEmail(res, { email: d.email }, d.r, 'link por e-mail')) { redirecionar(res, '/entrar?erro=link_expirou#link'); }
+      return { fim: true };
+    }
+    // e-mail + senha desligado: as rotas antigas só levam de volta para a tela de entrar (com o Google)
+    if (!c.senhaCasal && /^(GET|POST) \/auth\/(senha|nova-senha)$/.test(chave)) { redirecionar(res, '/entrar'); return { fim: true }; }
+    const mInicio = chave.match(/^GET \/auth\/(google|microsoft)$/);
+    if (mInicio && PROVEDORES[mInicio[1]].ativo) {
+      const pv = PROVEDORES[mInicio[1]];
+      const estado = { p: mInicio[1], s: aleatorio(), n: aleatorio(), v: aleatorio(48), r: destinoSeguro(url.searchParams.get('voltar')), exp: Math.floor(Date.now() / 1000) + 600 };
+      const desafio = b64url(crypto.createHash('sha256').update(estado.v).digest());
+      const q = new URLSearchParams({
+        client_id: pv.clientId, redirect_uri: pv.retorno, response_type: 'code', scope: 'openid email profile',
+        state: estado.s, nonce: estado.n, code_challenge: desafio, code_challenge_method: 'S256', prompt: 'select_account',
+      });
+      redirecionar(res, `${pv.authUrl}?${q}`, [cookie(COOKIE_OAUTH, assinar(c.segredo, estado), { maxAge: 600, seguro })]);
+      return { fim: true };
+    }
+    const mRetorno = chave.match(/^GET \/auth\/(google|microsoft)\/retorno$/);
+    if (mRetorno && PROVEDORES[mRetorno[1]].ativo) {
+      const pv = PROVEDORES[mRetorno[1]];
       const limpar = cookie(COOKIE_OAUTH, '', { maxAge: 0, seguro });
       const estado = conferir(c.segredo, lerCookies(req)[COOKIE_OAUTH]);
       const falha = (m) => { redirecionar(res, `/entrar?erro=${encodeURIComponent(m)}`, [limpar]); return { fim: true }; };
       if (url.searchParams.get('error')) return falha('Login cancelado.');
-      if (!estado || url.searchParams.get('state') !== estado.s) return falha('O login expirou. Tente de novo.');
+      if (!estado || url.searchParams.get('state') !== estado.s || (estado.p || 'google') !== mRetorno[1]) return falha('O login expirou. Tente de novo.');
       let ident;
       try {
-        const r = await postarForm(c.tokenUrl, {
-          code: url.searchParams.get('code') || '', client_id: c.clientId, client_secret: c.clientSecret,
-          redirect_uri: retorno, grant_type: 'authorization_code', code_verifier: estado.v,
+        const r = await postarForm(pv.tokenUrl, {
+          code: url.searchParams.get('code') || '', client_id: pv.clientId, client_secret: pv.clientSecret,
+          redirect_uri: pv.retorno, grant_type: 'authorization_code', code_verifier: estado.v, scope: 'openid email profile',
         });
-        if (r.status !== 200 || !r.json.id_token) return falha('O Google recusou o login. Tente de novo.');
-        ident = conferirIdToken(r.json.id_token, { clientId: c.clientId, nonce: estado.n });
+        if (r.status !== 200 || !r.json.id_token) return falha(`O login com ${pv.nome} não foi aceito. Tente de novo.`);
+        ident = pv.conferir(r.json.id_token, { clientId: pv.clientId, nonce: estado.n });
       } catch (e) { return falha(e.message); }
-      let u = usuarios.obter(ident.email);
-      // casal entrando pelo Google com o e-mail do contrato (o Google já confirmou que o e-mail é dele):
-      // primeiro acesso direto, sem CPF. Usuário bloqueado ou de outro perfil continua sem entrar.
-      if (!u && !usuarios.listar().some((x) => x.email === String(ident.email).toLowerCase())) {
-        const casal = casalPorEmail(ident.email);
-        if (casal && casal.arquivo) u = usuarios.salvar({ email: String(ident.email).toLowerCase(), nome: casal.nome || ident.nome || '', papel: 'casal', casal: casal.arquivo }, 'primeiro acesso do casal pelo Google');
-      }
-      if (!u) return falha(`O e-mail ${ident.email} não tem acesso ao Lotus. Peça para a Tayná liberar.`);
-      const sessao = assinar(c.segredo, { email: u.email, nome: ident.nome, foto: ident.foto, v: u.versao || 1, exp: Math.floor(Date.now() / 1000) + DURACAO_SESSAO });
-      const destino = u.papel === 'casal' && estado.r === '/' ? '/meu-evento' : estado.r;
-      redirecionar(res, destino, [limpar, cookie(COOKIE_SESSAO, sessao, { maxAge: DURACAO_SESSAO, seguro })]);
+      if (!entrarComEmail(res, ident, estado.r, pv.nome, [limpar])) return falha(`O e-mail ${ident.email} não tem acesso ao Lotus. Peça para a Tayná liberar.`);
       return { fim: true };
     }
     // ---- casais: e-mail + senha (primeiro acesso com o CPF/CNPJ do contrato) ----
@@ -421,7 +515,7 @@ function criarAuth({ arquivoUsuarios, arquivoSenhas, env = process.env, casalPor
     return { usuario };
   }
 
-  return { ativo: c.ativo, senhaCasal: c.senhaCasal, usuarios, senhas, tratar, permitido };
+  return { ativo: c.ativo, senhaCasal: c.senhaCasal, microsoft: PROVEDORES.microsoft.ativo, usuarios, senhas, tratar, permitido };
 }
 
 // ---------------------------------------------------------------------------
@@ -446,9 +540,14 @@ const ESTILO = `<style>
   form.casal button { margin-top: 4px; padding: 12px; border: 0; border-radius: 8px; background: #824634; color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
   form.casal .dica { font-size: 12.5px; color: #7b6f6a; text-align: center; }
   .tit-g { font-weight: 700; color: #824634; margin: 0 0 12px; }
+  a.google.ms { margin-top: 10px; }
+  details.link { margin-top: 16px; text-align: left; } details.link summary { cursor: pointer; color: #824634; font-size: 13.5px; font-weight: 600; text-align: center; list-style: none; }
+  details.link summary::-webkit-details-marker { display: none; } details.link[open] summary { margin-bottom: 10px; }
+  .ok { color: #2f7a4f; background: #e6f2ea; border-radius: 8px; padding: 8px 10px; font-size: 13.5px; margin-bottom: 10px; text-align: center; }
   .ou { display: flex; align-items: center; gap: 10px; color: #9a8d88; font-size: 12px; text-transform: uppercase; letter-spacing: .5px; margin: 20px 0 12px; }
   .ou::before, .ou::after { content: ""; flex: 1; border-top: 1px solid #eadcd4; }
 </style>`;
+const MS = '<svg width="18" height="18" viewBox="0 0 21 21" aria-hidden="true"><rect x="1" y="1" width="9" height="9" fill="#f25022"/><rect x="11" y="1" width="9" height="9" fill="#7fba00"/><rect x="1" y="11" width="9" height="9" fill="#00a4ef"/><rect x="11" y="11" width="9" height="9" fill="#ffb900"/></svg>';
 const G = '<svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9 3.5l6.7-6.7C35.6 2.4 30.2 0 24 0 14.6 0 6.6 5.4 2.6 13.2l7.8 6.1C12.3 13.6 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M46.5 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.7c-.6 3-2.3 5.5-4.8 7.2l7.5 5.8c4.4-4 7.1-10 7.1-17.5z"/><path fill="#FBBC05" d="M10.4 28.7c-.5-1.4-.8-3-.8-4.7s.3-3.3.8-4.7l-7.8-6.1C.9 16.6 0 20.2 0 24s.9 7.4 2.6 10.8l7.8-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.5-5.8c-2.1 1.4-4.8 2.3-8.4 2.3-6.3 0-11.7-4.1-13.6-9.8l-7.8 6.1C6.6 42.6 14.6 48 24 48z"/></svg>';
 // mensagem de erro: código conhecido (traduzido) ou texto vindo do login do Google
 const textoErro = (erro, lang) => { const k = `erro.${erro}`; const tr = idiomas.t(lang, k); return tr !== k ? tr : erro; };
@@ -463,7 +562,7 @@ var dom=/(^|\\.)taynaalvesassessoria\\.com\\.br$/.test(location.hostname)?'; Dom
 document.cookie='lotus_local='+l+'; Path=/; SameSite=Lax'+dom+(location.protocol==='https:'?'; Secure':'');
 if(l!=='${lang}'&&!sessionStorage.getItem('lotus_local_ok')){sessionStorage.setItem('lotus_local_ok','1');location.reload();}
 }catch(e){}})();</script>`;
-function paginaEntrar(erro, email, voltar = '/', lang = 'pt', senhaCasal = false) {
+function paginaEntrar(erro, email, voltar = '/', lang = 'pt', senhaCasal = false, { microsoft = false, link = false, aviso = '' } = {}) {
   const t = (k) => idiomas.t(lang, k);
   const htmlLang = idiomas.LOCALE[lang] || 'pt-BR';
   return `<!DOCTYPE html><html lang="${htmlLang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -480,8 +579,25 @@ ${senhaCasal ? `<form class="casal" id="casal" method="post" action="/auth/senha
 </form>
 <div class="ou"><span>${t('entrar.ou')}</span></div>` : `<div class="tit-g">${t('entrar.casal')} · ${t('entrar.equipe')}</div>`}
 <a class="google" href="/auth/google${voltar && voltar !== '/' ? `?voltar=${encodeURIComponent(voltar)}` : ''}">${G} ${t('entrar.google')}</a>
-<div class="nota" style="margin-top:8px">${t(senhaCasal ? 'entrar.google_dica' : 'entrar.so_google')}</div>
+${microsoft ? `<a class="google ms" href="/auth/microsoft${voltar && voltar !== '/' ? `?voltar=${encodeURIComponent(voltar)}` : ''}">${MS} ${t('entrar.microsoft')}</a>` : ''}
+<div class="nota" style="margin-top:8px">${t(senhaCasal ? 'entrar.google_dica' : microsoft ? 'entrar.so_provedores' : 'entrar.so_google')}</div>
+${link ? `<details class="link" id="link"${aviso === 'link' || /^link_/.test(erro || '') ? ' open' : ''}><summary>${t('entrar.sem_google')}</summary>
+${aviso === 'link' ? `<div class="ok" role="status">${t('entrar.link_enviado')}</div>` : ''}
+<form class="casal" method="post" action="/auth/link">
+  <label>${t('entrar.link_email')}<input name="email" type="email" autocomplete="email" required value="${esc(email || '')}"></label>
+  <input type="hidden" name="voltar" value="${esc(voltar || '/')}">
+  <button type="submit">${t('entrar.link_botao')}</button>
+  <div class="dica">${t('entrar.link_dica')}</div>
+</form></details>` : ''}
 <div class="nota">${senhaCasal ? `${t('entrar.esqueceu')} · ` : ''}<a href="/privacidade" style="color:inherit">${t('entrar.privacidade')}</a></div></div></body></html>`;
+}
+function paginaLink(token, email, lang = 'pt') {
+  const t = (k) => idiomas.t(lang, k);
+  return `<!DOCTYPE html><html lang="${idiomas.LOCALE[lang] || 'pt-BR'}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer"><title>${t('link.pagina_titulo')} · Lotus</title><link rel="icon" type="image/png" href="/marca/icone.png">${ESTILO}</head><body><div class="caixa">
+<img src="/marca/logo.png" alt="Tayná Alves Assessoria e Produção"><h1>${t('link.pagina_titulo')}</h1><div class="sub">${esc(email)}</div>
+<form class="casal" method="post" action="/auth/link/entrar"><input type="hidden" name="t" value="${esc(token)}">
+  <button type="submit">${t('link.pagina_botao')}</button></form></div></body></html>`;
 }
 function paginaNovaSenha(pend, erro, lang = 'pt') {
   const t = (k) => idiomas.t(lang, k);

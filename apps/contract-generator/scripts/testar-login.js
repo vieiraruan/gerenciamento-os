@@ -76,7 +76,7 @@ async function entrar(email, opcoes = {}) {
       assert.strictEqual((await pedir('GET', '/api/contratos')).status, 401);
       const ent = await pedir('GET', '/entrar');
       assert.strictEqual(ent.status, 200);
-      assert.ok(!/action="\/auth\/senha"/.test(ent.corpo), 'só Google'); assert.match(ent.corpo, /href="\/auth\/google/);
+      assert.ok(!/action="\/auth\/senha"/.test(ent.corpo), 'só Google'); assert.ok(!/\/auth\/microsoft/.test(ent.corpo), 'sem as variáveis da Microsoft, sem o botão'); assert.match(ent.corpo, /href="\/auth\/google/);
       assert.strictEqual((await pedir('POST', '/auth/senha')).headers.location, '/entrar', 'e-mail e senha do casal desligado');
       assert.strictEqual((await pedir('GET', '/auth/nova-senha')).headers.location, '/entrar');
       assert.strictEqual((await pedir('GET', '/saude')).status, 200);
